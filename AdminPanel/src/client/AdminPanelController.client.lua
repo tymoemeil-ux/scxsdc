@@ -2,31 +2,29 @@
 --[[
 	AdminPanelController  (LocalScript)
 	===================================
-	Client-side controller for the custom Admin Panel.
+	Client-side controller for the custom Admin Panel — now rendered with WindUI
+	(https://github.com/Footagesus/WindUI, MIT, vendored as a ModuleScript).
 
 	What it does
 	------------
 	* Waits until the server marks the local player as an admin (attribute
 	  `AdminPanel == true`, set by AdminPanelService from AdminPanelConfig).
-	* Builds the GUI with the bundled UIFramework (main.lua) — the same framework
-	  the user pointed at. Every command from the `Commands` (Conch) and
-	  `CustomCommands` (Cmdr) folders shows up, grouped into tabs.
-	* Toggling the panel is bound to the **H** key (configurable in
-	  AdminPanelConfig.ToggleKey).
-	* Clicking a command's "Run" button collects the argument inputs, sends them
-	  to the server over the RemoteEvent, and shows the result as a toast.
+	* Builds a WindUI window whose ToggleKey is **H** (configurable in
+	  AdminPanelConfig.ToggleKey). WindUI handles all layout, theming and
+	  animations, so nothing overlaps and it looks clean out of the box.
+	* Every command from the `Commands` (Conch) and `CustomCommands` (Cmdr)
+	  folders appears as a collapsible boxed section with the right input control
+	  per argument (dropdowns for players / animals / mutations / booleans, text
+	  inputs otherwise) plus a Run button.
+	* Clicking Run collects the arguments, sends them to the server over the
+	  RemoteEvent, and results come back as WindUI toast notifications.
 
 	Rojo location: StarterPlayer.StarterPlayerScripts.AdminPanelController
-	(a LocalScript — the whole file is the controller).
-
-	Framework location: this script requires
-		ReplicatedStorage.AdminPanelShared.UIFramework
-	which is main.lua saved as a ModuleScript.
+	WindUI location: ReplicatedStorage.AdminPanelShared.WindUI
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 
@@ -34,7 +32,7 @@ local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("AdminPanelShared")
 local Config = require(Shared:WaitForChild("AdminPanelConfig"))
 local Remotes = require(Shared:WaitForChild("AdminPanelRemotes"))
-local UIFramework = require(Shared:WaitForChild("UIFramework"))
+local WindUI = require(Shared:WaitForChild("WindUI"))
 
 local executeEvent = Remotes.GetExecuteEvent()
 local resultEvent = Remotes.GetResultEvent()
@@ -44,21 +42,26 @@ local catalogFn = Remotes.GetCatalogFunction()
 -- STATE
 -- ──────────────────────────────────────────────────────────────────
 local Controller = {}
-Controller.panel = nil -- UIFramework Container
+Controller.window = nil
 Controller.built = false
 Controller.visible = false
 Controller.catalog = nil -- { commands, stats, live }
-Controller.argInputs = {} -- commandName -> { getValue = function }
 
 -- ──────────────────────────────────────────────────────────────────
 -- HELPERS
 -- ──────────────────────────────────────────────────────────────────
 local function notify(message: string, kind: string?)
+	local icons = {
+		success = "circle-check",
+		error = "circle-x",
+		warning = "triangle-alert",
+		info = "info",
+	}
 	pcall(function()
-		UIFramework.Notify({
+		WindUI:Notify({
 			Title = "Admin Panel",
-			Message = message,
-			Type = kind or "info",
+			Content = tostring(message),
+			Icon = icons[kind or "info"] or "info",
 			Duration = 4,
 		})
 	end)
@@ -74,139 +77,125 @@ local TYPE_TO_LIVE = {
 	mutationName = "mutations",
 }
 
--- Curated boolean options for boolean args.
 local BOOL_OPTIONS = { "true", "false" }
 
+-- Simple tokenizer supporting "quoted strings" for the Quick Run box.
+local function tokenize(raw: string): { string }
+	local args = {}
+	local i, len = 1, #raw
+	while i <= len do
+		local ch = raw:sub(i, i)
+		if ch == " " then
+			i += 1
+		elseif ch == '"' then
+			local close = raw:find('"', i + 1)
+			if close then
+				table.insert(args, raw:sub(i + 1, close - 1))
+				i = close + 1
+			else
+				table.insert(args, raw:sub(i + 1))
+				break
+			end
+		else
+			local nextSpace = raw:find(" ", i) or (len + 1)
+			table.insert(args, raw:sub(i, nextSpace - 1))
+			i = nextSpace
+		end
+	end
+	return args
+end
+
 -- ──────────────────────────────────────────────────────────────────
--- COMMAND ROW BUILDING
+-- COMMAND CARD (a boxed, collapsible WindUI Section)
 -- ──────────────────────────────────────────────────────────────────
-local function buildCommandCard(command, parent)
+local function buildCommandCard(command, tab)
 	local live = (Controller.catalog and Controller.catalog.live) or {}
 
-	-- Card wrapper
-	local card = UIFramework.CreateCard({
-		Parent = parent,
-		Padding = 10,
-		LayoutPadding = 6,
-	})
-
-	-- Header: name + system badge + description
-	UIFramework.CreateSection({
-		Parent = card,
-		Text = string.format("%s  ·  %s", command.name, command.system),
-		Icon = command.system == "Cmdr" and "terminal" or "bolt",
-	})
-
-	if command.description and command.description ~= "" then
-		UIFramework.Label.new({
-			Parent = card,
-			Text = command.description,
-			TextSize = 13,
-			TextColor = UIFramework.Theme.Colors.TextSecondary,
-			RichText = false,
-		})
-	end
-
+	local desc = command.description ~= "" and command.description or "No description."
 	if command.aliases and #command.aliases > 0 then
-		UIFramework.Label.new({
-			Parent = card,
-			Text = "Aliases: " .. table.concat(command.aliases, ", "),
-			TextSize = 12,
-			TextColor = UIFramework.Theme.Colors.TextMuted,
-		})
+		desc = desc .. "  •  aliases: " .. table.concat(command.aliases, ", ")
 	end
 
-	-- One input control per argument. Each returns a getter we call on Run.
-	local getters = {}
+	local section = tab:Section({
+		Title = string.format("%s  [%s]", command.name, command.system),
+		Desc = desc,
+		Icon = command.system == "Cmdr" and "terminal" or "zap",
+		Box = true,
+		BoxBorder = true,
+		Opened = false,
+	})
 
-	for _, arg in ipairs(command.args or {}) do
-		local labelText = string.format("%s (%s)%s", arg.name, arg.type, arg.optional and " [optional]" or "")
+	-- Live argument values, updated by each control's callback.
+	local values: { string } = {}
 
+	for index, arg in ipairs(command.args or {}) do
+		values[index] = ""
+		local title = string.format("%s (%s)%s", arg.name, arg.type, arg.optional and "  ·  optional" or "")
 		local liveKey = TYPE_TO_LIVE[arg.type]
 		local liveList = liveKey and live[liveKey]
 
 		if arg.type == "boolean" then
-			-- boolean -> dropdown true/false
-			local dd = UIFramework.Dropdown.new({
-				Parent = card,
-				Label = labelText,
-				Options = BOOL_OPTIONS,
-				Searchable = false,
+			section:Dropdown({
+				Title = title,
+				Values = BOOL_OPTIONS,
+				Value = nil,
+				Callback = function(v)
+					values[index] = tostring(v or "")
+				end,
 			})
-			table.insert(getters, function()
-				return dd:GetValue()
-			end)
 		elseif liveList and #liveList > 0 then
-			-- known list -> searchable dropdown
-			local dd = UIFramework.Dropdown.new({
-				Parent = card,
-				Label = labelText,
-				Options = liveList,
-				Searchable = true,
+			section:Dropdown({
+				Title = title,
+				Values = liveList,
+				Value = nil,
+				Callback = function(v)
+					values[index] = tostring(v or "")
+				end,
 			})
-			table.insert(getters, function()
-				return dd:GetValue()
-			end)
 		else
-			-- fallback -> text input
-			local input = UIFramework.Input.new({
-				Parent = card,
-				Label = labelText,
+			section:Input({
+				Title = title,
 				Placeholder = arg.optional and "optional…" or ("enter " .. arg.type .. "…"),
+				Callback = function(text)
+					values[index] = tostring(text or "")
+				end,
 			})
-			table.insert(getters, function()
-				return input:GetText()
-			end)
 		end
 	end
 
-	-- Run button
-	UIFramework.Button.new({
-		Parent = card,
-		Text = "Run " .. command.name,
+	section:Button({
+		Title = "Run " .. command.name,
 		Icon = "play",
-		Variant = "primary",
-		OnClick = function()
+		Callback = function()
 			local args = {}
-			for _, getter in ipairs(getters) do
-				local value = getter()
-				if value == nil then
-					value = ""
-				end
-				table.insert(args, tostring(value))
+			for i = 1, #(command.args or {}) do
+				table.insert(args, values[i] or "")
 			end
 			executeEvent:FireServer(command.name, args)
 			notify("Sent: " .. command.name, "info")
 		end,
 	})
-
-	return card
 end
 
 -- ──────────────────────────────────────────────────────────────────
--- PANEL CONSTRUCTION
+-- GROUPING
 -- ──────────────────────────────────────────────────────────────────
--- Groups commands into tabs. Cmdr + Conch each get a tab, and Conch is split
--- alphabetically into a couple of buckets so the lists stay scrollable.
 local function groupCommands(commands)
 	local groups = {
 		{
 			name = "Cmdr",
-			icon = "terminal",
 			match = function(c)
 				return c.system == "Cmdr"
 			end,
 		},
 		{
 			name = "Conch A–M",
-			icon = "bolt",
 			match = function(c)
 				return c.system == "Conch" and string.lower(c.name:sub(1, 1)) <= "m"
 			end,
 		},
 		{
 			name = "Conch N–Z",
-			icon = "bolt",
 			match = function(c)
 				return c.system == "Conch" and string.lower(c.name:sub(1, 1)) > "m"
 			end,
@@ -223,132 +212,138 @@ local function groupCommands(commands)
 		table.sort(list, function(a, b)
 			return string.lower(a.name) < string.lower(b.name)
 		end)
-		table.insert(out, { name = g.name, icon = g.icon, commands = list })
+		table.insert(out, { name = g.name, commands = list })
 	end
 	return out
 end
 
+-- ──────────────────────────────────────────────────────────────────
+-- PANEL CONSTRUCTION
+-- ──────────────────────────────────────────────────────────────────
 local function buildPanel()
 	if Controller.built then
 		return
 	end
 
-	if UIFramework.SetTheme then
-		pcall(UIFramework.SetTheme, Config.PanelTheme)
-	end
-
-	local panel = UIFramework.CreatePanel({
-		Title = Config.PanelTitle,
-		Theme = Config.PanelTheme,
-		Size = UDim2.new(0, 720, 0, 520),
-		Draggable = true,
-		Resizable = true,
-		Minimizable = true,
-		Closable = true,
-		-- Closing just hides so the H key can reopen it.
-		OnClose = function()
-			Controller.visible = false
-		end,
-	})
-	Controller.panel = panel
-
 	local commands = (Controller.catalog and Controller.catalog.commands) or {}
-
-	-- Info / search tab first
-	local homeTab = panel:AddTab({ Name = "Overview", Icon = "house" })
 	local stats = (Controller.catalog and Controller.catalog.stats) or { Total = #commands, Conch = 0, Cmdr = 0 }
-	UIFramework.CreateSection({ Parent = homeTab, Text = "Custom Admin Panel", Icon = "shield" })
-	UIFramework.Label.new({
-		Parent = homeTab,
-		Text = string.format(
-			"Loaded %d commands  •  Conch: %d  •  Cmdr: %d",
+
+	local Window = WindUI:CreateWindow({
+		Title = Config.PanelTitle,
+		Author = "Custom Admin",
+		Icon = "shield",
+		Folder = "AdminPanel",
+		Theme = Config.PanelTheme,
+		Size = UDim2.fromOffset(700, 480),
+		Resizable = true,
+		ToggleKey = Config.ToggleKey, -- H by default
+		HideSearchBar = false,
+		NewElements = true,
+		OpenButton = { Enabled = false }, -- keyboard-driven (H) only
+	})
+	Controller.window = Window
+
+	Window:Tag({
+		Title = string.format("%d cmds", stats.Total or #commands),
+		Icon = "list",
+	})
+
+	-- ── Overview tab ──
+	local overview = Window:Tab({
+		Title = "Overview",
+		Icon = "house",
+	})
+
+	overview:Section({
+		Title = "Custom Admin Panel",
+		Desc = string.format(
+			"%d commands loaded  •  Conch: %d  •  Cmdr: %d",
 			stats.Total or #commands,
 			stats.Conch or 0,
 			stats.Cmdr or 0
 		),
-		TextSize = 14,
+		Icon = "shield",
 	})
-	UIFramework.Label.new({
-		Parent = homeTab,
-		Text = string.format("Press %s to toggle this panel.", Config.ToggleKey.Name),
-		TextSize = 13,
-	})
-	UIFramework.CreateDivider({ Parent = homeTab })
 
-	-- Quick command runner (type any command name + raw args)
-	UIFramework.CreateSection({ Parent = homeTab, Text = "Quick Run", Icon = "terminal" })
-	local quickName = UIFramework.Input.new({
-		Parent = homeTab,
-		Label = "Command",
+	overview:Paragraph({
+		Title = "How to use",
+		Desc = string.format(
+			"Press %s to toggle this panel. Open a command below, fill in the fields, and press Run. Use Quick Run to type any command directly.",
+			Config.ToggleKey.Name
+		),
+	})
+
+	-- ── Quick Run ──
+	local quick = overview:Section({
+		Title = "Quick Run",
+		Desc = "Type a command name and space-separated arguments.",
+		Icon = "terminal",
+		Box = true,
+		BoxBorder = true,
+		Opened = true,
+	})
+
+	local quickName = ""
+	local quickArgs = ""
+	quick:Input({
+		Title = "Command",
 		Placeholder = "e.g. announce",
+		Callback = function(text)
+			quickName = tostring(text or "")
+		end,
 	})
-	local quickArgs = UIFramework.Input.new({
-		Parent = homeTab,
-		Label = "Arguments (space separated)",
+	quick:Input({
+		Title = "Arguments",
 		Placeholder = 'e.g. "Hello world" true',
+		Callback = function(text)
+			quickArgs = tostring(text or "")
+		end,
 	})
-	UIFramework.Button.new({
-		Parent = homeTab,
-		Text = "Execute",
+	quick:Button({
+		Title = "Execute",
 		Icon = "play",
-		Variant = "primary",
-		OnClick = function()
-			local name = quickName:GetText()
-			if name == "" then
+		Callback = function()
+			if quickName == "" then
 				notify("Enter a command name first.", "warning")
 				return
 			end
-			-- Split args on whitespace, honouring simple "quoted strings".
-			local raw = quickArgs:GetText()
-			local args = {}
-			-- Simple tokenizer supporting quotes
-			local i = 1
-			local len = #raw
-			while i <= len do
-				local ch = raw:sub(i, i)
-				if ch == " " then
-					i += 1
-				elseif ch == '"' then
-					local close = raw:find('"', i + 1)
-					if close then
-						table.insert(args, raw:sub(i + 1, close - 1))
-						i = close + 1
-					else
-						table.insert(args, raw:sub(i + 1))
-						break
-					end
-				else
-					local nextSpace = raw:find(" ", i) or (len + 1)
-					table.insert(args, raw:sub(i, nextSpace - 1))
-					i = nextSpace
-				end
-			end
-			executeEvent:FireServer(name, args)
-			notify("Sent: " .. name, "info")
+			executeEvent:FireServer(quickName, tokenize(quickArgs))
+			notify("Sent: " .. quickName, "info")
 		end,
 	})
 
-	-- One tab per command group, each card is a command
+	-- ── One sidebar section + tab per command group ──
 	for _, group in ipairs(groupCommands(commands)) do
-		local tab = panel:AddTab({ Name = group.name, Icon = group.icon })
+		local sidebar = Window:Section({ Title = group.name })
+		local tab = sidebar:Tab({
+			Title = group.name,
+			Icon = group.name == "Cmdr" and "terminal" or "zap",
+		})
 		if #group.commands == 0 then
-			UIFramework.Label.new({ Parent = tab, Text = "No commands in this group." })
+			tab:Paragraph({ Title = "Empty", Desc = "No commands in this group." })
 		else
 			for _, command in ipairs(group.commands) do
 				buildCommandCard(command, tab)
-				UIFramework.CreateSpacer({ Parent = tab, Height = 4 })
 			end
 		end
 	end
 
 	Controller.built = true
-	panel:Hide()
+
+	-- WindUI auto-opens the window on creation (deferred). Close it on the next
+	-- frame so the panel starts hidden; pressing H (ToggleKey) reopens it.
+	task.defer(function()
+		pcall(function()
+			Window:Close()
+		end)
+		Controller.visible = false
+	end)
 end
 
 -- ──────────────────────────────────────────────────────────────────
--- VISIBILITY
+-- CATALOG + VISIBILITY
 -- ──────────────────────────────────────────────────────────────────
-local function ensureCatalog()
+local function ensureCatalog(): boolean
 	if Controller.catalog then
 		return true
 	end
@@ -362,39 +357,9 @@ local function ensureCatalog()
 	return false
 end
 
-local function togglePanel()
-	if not Config.IsAdmin(player) and not (player:GetAttribute("AdminPanel") == true) then
-		return
-	end
-
-	if not Controller.built then
-		if not ensureCatalog() then
-			notify("Could not load command catalog.", "error")
-			return
-		end
-		buildPanel()
-	end
-
-	Controller.visible = not Controller.visible
-	if Controller.visible then
-		Controller.panel:Show()
-	else
-		Controller.panel:Hide()
-	end
-end
-
 -- ──────────────────────────────────────────────────────────────────
--- INPUT + RESULTS
+-- RESULTS
 -- ──────────────────────────────────────────────────────────────────
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then
-		return
-	end
-	if input.KeyCode == Config.ToggleKey then
-		togglePanel()
-	end
-end)
-
 resultEvent.OnClientEvent:Connect(function(success, message)
 	notify(tostring(message), success and "success" or "error")
 end)
@@ -402,24 +367,20 @@ end)
 -- ──────────────────────────────────────────────────────────────────
 -- BOOT
 -- ──────────────────────────────────────────────────────────────────
-local function waitForAdmin()
-	-- Fast path: attribute already set.
+local function waitForAdmin(): boolean
 	if player:GetAttribute("AdminPanel") == true then
 		return true
 	end
-	-- Listen for the server to set it.
-	local conn
+	if Config.IsAdmin(player) then
+		return true
+	end
 	local granted = false
+	local conn
 	conn = player:GetAttributeChangedSignal("AdminPanel"):Connect(function()
 		if player:GetAttribute("AdminPanel") == true then
 			granted = true
 		end
 	end)
-	-- Also allow the client-side config as a fallback for offline/testing.
-	if Config.IsAdmin(player) then
-		granted = true
-	end
-	-- Give the server a moment.
 	local waited = 0
 	while not granted and waited < 10 do
 		task.wait(0.5)
@@ -435,11 +396,13 @@ local function waitForAdmin()
 end
 
 task.spawn(function()
-	if waitForAdmin() then
-		print(
-			"[AdminPanelController] Admin access granted — press " .. Config.ToggleKey.Name .. " to open the panel."
-		)
-		-- Pre-fetch the catalog so the first toggle is instant.
-		ensureCatalog()
+	if not waitForAdmin() then
+		return
 	end
+	if not ensureCatalog() then
+		notify("Could not load command catalog.", "error")
+		return
+	end
+	buildPanel()
+	print("[AdminPanelController] Ready — press " .. Config.ToggleKey.Name .. " to open the panel.")
 end)

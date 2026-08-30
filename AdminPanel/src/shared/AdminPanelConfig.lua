@@ -36,7 +36,7 @@ Config.AllowStudioTesting = true
 -- ────────────────────────────────────────────────────────────────
 Config.ToggleKey = Enum.KeyCode.H -- press H to open / close the panel
 Config.PanelTitle = "🛠️ Admin Panel"
-Config.PanelTheme = "PlatinumGray" -- any theme preset exposed by the UIFramework
+Config.PanelTheme = "Dark" -- WindUI theme: Dark, Light, Rose, Plant, Indigo, Sky, Violet, Amber…
 Config.MaxVisibleCommands = 250 -- safety cap for the command list
 
 -- ────────────────────────────────────────────────────────────────
