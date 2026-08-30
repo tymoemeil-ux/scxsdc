@@ -248,18 +248,6 @@ Catalog.Commands = {
 		},
 	},
 	{
-		name = "addtosammysbase",
-		system = "Conch",
-		description = "",
-		aliases = {},
-		args = {
-			{ name = "Brainrot/LuckyBlock", type = "Brainrot or Lucky Block", optional = false, description = "" },
-			{ name = "PodiumIndex", type = "number", optional = false, description = "" },
-			{ name = "Mutation", type = "Mutation", optional = true, description = "" },
-			{ name = "Traits", type = "Traits", optional = true, description = "" },
-		},
-	},
-	{
 		name = "allbrainrot",
 		system = "Conch",
 		description = "Spawn all brainrots in the game",
@@ -534,15 +522,6 @@ Catalog.Commands = {
 		},
 	},
 	{
-		name = "globaladdspins",
-		system = "Conch",
-		description = "",
-		aliases = {},
-		args = {
-			{ name = "Amount", type = "number", optional = false, description = "" },
-		},
-	},
-	{
 		name = "globalannounce",
 		system = "Conch",
 		description = "",
@@ -727,16 +706,6 @@ Catalog.Commands = {
 		args = {
 			{ name = "Amount", type = "number", optional = false, description = "" },
 			{ name = "Amount", type = "number", optional = false, description = "" },
-		},
-	},
-	{
-		name = "nukebase",
-		system = "Conch",
-		description = "",
-		aliases = {},
-		args = {
-			{ name = "player", type = "string", optional = false, description = "" },
-			{ name = "action", type = "string", optional = true, description = "" },
 		},
 	},
 	{
@@ -1568,21 +1537,6 @@ Catalog.Commands = {
 		},
 	},
 	{
-		name = "addcoins",
-		system = "Cmdr",
-		description = "Adds coins to a player or group of players",
-		aliases = { "givecoins", "addmoney" },
-		args = {
-			{ name = "players", type = "players", optional = false, description = "The players to give coins to" },
-			{
-				name = "amount",
-				type = "integer",
-				optional = false,
-				description = "The amount of coins to add (must be positive)",
-			},
-		},
-	},
-	{
 		name = "announce",
 		system = "Cmdr",
 		description = "Makes a server-wide announcement.",
@@ -1976,20 +1930,6 @@ Catalog.Commands = {
 		description = "Clears all Santa Merchant slot overrides and reverts every server to the default merchant stock.",
 		aliases = { "clearmerchantslots", "resetmerchantoverrides" },
 		args = {},
-	},
-	{
-		name = "resetdata",
-		system = "Cmdr",
-		description = "Resets a player's saved data profile (DataStore) and kicks them so it regenerates.",
-		aliases = { "resetplayerdata", "datareset" },
-		args = {
-			{
-				name = "players",
-				type = "players",
-				optional = false,
-				description = "The player or players whose data will be wiped and regenerated",
-			},
-		},
 	},
 	{
 		name = "globalmachine",
@@ -2398,9 +2338,9 @@ Catalog.Commands = {
 
 -- Quick category grouping by first letter / system for the UI
 Catalog.Stats = {
-	Conch = 144,
-	Cmdr = 52,
-	Total = 196,
+	Conch = 141,
+	Cmdr = 50,
+	Total = 191,
 }
 
 return Catalog

@@ -89,6 +89,28 @@ def collect():
     return conch, cmdr
 
 def emit_lua(conch, cmdr):
+    # Dedupe by (lowercased name, system) — some folders contain case-variant
+    # duplicates (e.g. ResetData.lua + resetdata.lua). Keep the first, richest one.
+    seen = {}
+    deduped = []
+    for c in conch + cmdr:
+        key = (c["name"].lower(), c["system"])
+        if key in seen:
+            # prefer the entry that actually has args / description
+            prev = seen[key]
+            if (len(c.get("args", [])) > len(prev.get("args", []))) or (
+                c.get("desc") and not prev.get("desc")
+            ):
+                idx = deduped.index(prev)
+                deduped[idx] = c
+                seen[key] = c
+            continue
+        seen[key] = c
+        deduped.append(c)
+
+    conch = [c for c in deduped if c["system"] == "Conch"]
+    cmdr = [c for c in deduped if c["system"] == "Cmdr"]
+
     lines = []
     lines.append("--!strict")
     lines.append("-- AUTO-GENERATED command catalog for the Admin Panel.")

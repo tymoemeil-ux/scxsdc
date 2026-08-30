@@ -102,6 +102,7 @@ local function buildCommandCard(command, parent)
 			Parent = card,
 			Text = command.description,
 			TextSize = 13,
+			TextColor = UIFramework.Theme.Colors.TextSecondary,
 			RichText = false,
 		})
 	end
@@ -111,6 +112,7 @@ local function buildCommandCard(command, parent)
 			Parent = card,
 			Text = "Aliases: " .. table.concat(command.aliases, ", "),
 			TextSize = 12,
+			TextColor = UIFramework.Theme.Colors.TextMuted,
 		})
 	end
 

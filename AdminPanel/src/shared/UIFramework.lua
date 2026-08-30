@@ -1233,17 +1233,19 @@ function Label.new(config)
 end
 
 function Label:_Build()
-    -- Container
+    -- Container. Auto-grows on Y so wrapped multi-line text never overlaps the
+    -- element below it. Width still fills the parent.
     self.Frame = Utilities.Create("Frame", {
         Name = "Label",
-        Size = self.Size,
+        Size = UDim2.new(self.Size.X.Scale, self.Size.X.Offset, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
         Parent = self.Parent
     })
     
     Utilities.ApplyListLayout(self.Frame, {
         Direction = Enum.FillDirection.Horizontal,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
+        VerticalAlignment = Enum.VerticalAlignment.Top,
         Padding = Theme.Spacing.SM
     })
     
@@ -1254,10 +1256,12 @@ function Label:_Build()
         self.IconLabel.Parent = self.Frame
     end
     
-    -- Text
+    -- Text. AutomaticSize.Y + TextWrapped lets it expand to as many lines as the
+    -- content needs, which in turn grows the container above.
     self.TextLabel = Utilities.Create("TextLabel", {
         Name = "Text",
-        Size = UDim2.new(1, self.Icon and -(self.TextSize + Theme.Spacing.SM) or 0, 1, 0),
+        Size = UDim2.new(1, self.Icon and -(self.TextSize + Theme.Spacing.SM) or 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
         Text = self.Text,
         TextColor3 = self.TextColor,
@@ -5210,9 +5214,15 @@ end
 -- Create card container
 function UIFramework.CreateCard(config)
     config = config or {}
+
+    -- Auto-height by default so stacked children never overlap. Callers can still
+    -- pass an explicit Size to opt out.
+    local autoSize = config.AutoSize ~= false and config.Size == nil
+
     local card = Utilities.Create("Frame", {
         Name = config.Name or "Card",
-        Size = config.Size or UDim2.new(1, 0, 0, 100),
+        Size = config.Size or UDim2.new(1, 0, 0, 0),
+        AutomaticSize = autoSize and Enum.AutomaticSize.Y or Enum.AutomaticSize.None,
         BackgroundColor3 = config.Color or Theme.Colors.Surface,
         BorderSizePixel = 0,
         Parent = config.Parent
