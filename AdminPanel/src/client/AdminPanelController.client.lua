@@ -2,8 +2,26 @@
 --[[
 	AdminPanelController  (LocalScript)
 	===================================
-	Client-side controller for the custom Admin Panel — now rendered with WindUI
+	Client-side controller for the custom Admin Panel — rendered with WindUI
 	(https://github.com/Footagesus/WindUI, MIT, vendored as a ModuleScript).
+
+	Why dispatch happens HERE (on the client)
+	-----------------------------------------
+	Both command systems in this game are designed to be run from the client,
+	each performing its OWN permission check on the server:
+
+		* Conch — `conch.execute(commandString)` is a CLIENT-ONLY function. It
+		  replicates the command to the server internally, where Conch checks the
+		  player's roles. Calling it from a server Script errors with
+		  "cannot run commands outside of the client".
+		* Cmdr  — the client `Dispatcher:EvaluateAndRun(commandString, LocalPlayer)`
+		  sends server commands to the server, where the game's BeforeRun hook
+		  authorises the executor.
+
+	So the controller builds a command string and dispatches it through the
+	matching client backend. Crucially it keys on `command.system` (Conch vs
+	Cmdr), never on the command name alone, because names collide across the two
+	systems (e.g. `announce` exists in both).
 
 	What it does
 	------------
@@ -16,8 +34,8 @@
 	  folders appears as a collapsible boxed section with the right input control
 	  per argument (dropdowns for players / animals / mutations / booleans, text
 	  inputs otherwise) plus a Run button.
-	* Clicking Run collects the arguments, sends them to the server over the
-	  RemoteEvent, and results come back as WindUI toast notifications.
+	* Clicking Run builds the command string, dispatches it through the correct
+	  client backend, and reports the outcome as a WindUI toast notification.
 
 	Rojo location: StarterPlayer.StarterPlayerScripts.AdminPanelController
 	WindUI location: ReplicatedStorage.AdminPanelShared.WindUI
@@ -34,8 +52,6 @@ local Config = require(Shared:WaitForChild("AdminPanelConfig"))
 local Remotes = require(Shared:WaitForChild("AdminPanelRemotes"))
 local WindUI = require(Shared:WaitForChild("WindUI"))
 
-local executeEvent = Remotes.GetExecuteEvent()
-local resultEvent = Remotes.GetResultEvent()
 local catalogFn = Remotes.GetCatalogFunction()
 
 -- ──────────────────────────────────────────────────────────────────
@@ -44,8 +60,10 @@ local catalogFn = Remotes.GetCatalogFunction()
 local Controller = {}
 Controller.window = nil
 Controller.built = false
-Controller.visible = false
 Controller.catalog = nil -- { commands, stats, live }
+Controller.conch = nil -- resolved Conch package (or false)
+Controller.cmdr = nil -- resolved Cmdr client lib (or false)
+Controller.conchReady = false -- whether the Conch client lifecycle is up
 
 -- ──────────────────────────────────────────────────────────────────
 -- HELPERS
@@ -67,17 +85,25 @@ local function notify(message: string, kind: string?)
 	end)
 end
 
--- Which live-data list (if any) should feed a dropdown for a given arg type.
-local TYPE_TO_LIVE = {
-	player = "players",
-	players = "players",
-	Brainrot = "animals",
-	animalName = "animals",
-	Mutation = "mutations",
-	mutationName = "mutations",
-}
+-- Wraps an argument so it survives the console tokenizer (quotes when it has
+-- spaces / is empty). Simple values pass through untouched.
+local function quoteArg(value: string): string
+	if value == "" then
+		return '""'
+	end
+	if value:find("%s") or value:find('"') then
+		return '"' .. value:gsub('"', '\\"') .. '"'
+	end
+	return value
+end
 
-local BOOL_OPTIONS = { "true", "false" }
+local function buildCommandString(name: string, args: { string }): string
+	local parts = { name }
+	for _, a in ipairs(args) do
+		table.insert(parts, quoteArg(a))
+	end
+	return table.concat(parts, " ")
+end
 
 -- Simple tokenizer supporting "quoted strings" for the Quick Run box.
 local function tokenize(raw: string): { string }
@@ -104,6 +130,119 @@ local function tokenize(raw: string): { string }
 	end
 	return args
 end
+
+-- ──────────────────────────────────────────────────────────────────
+-- BACKEND RESOLUTION (lazy + safe, client-side)
+-- ──────────────────────────────────────────────────────────────────
+local function getConch()
+	if Controller.conch ~= nil then
+		return Controller.conch
+	end
+	local ok, conch = pcall(function()
+		local packages = ReplicatedStorage:WaitForChild("Packages", 10)
+		return require(packages:WaitForChild("Conch", 10))
+	end)
+	Controller.conch = (ok and conch) or false
+	return Controller.conch
+end
+
+local function getCmdr()
+	if Controller.cmdr ~= nil then
+		return Controller.cmdr
+	end
+	local ok, cmdr = pcall(function()
+		-- The Cmdr server library reparents its client half to
+		-- ReplicatedStorage.CmdrClient on boot.
+		return require(ReplicatedStorage:WaitForChild("CmdrClient", 15))
+	end)
+	Controller.cmdr = (ok and cmdr) or false
+	return Controller.cmdr
+end
+
+-- ──────────────────────────────────────────────────────────────────
+-- DISPATCH (client-side, per system)
+-- ──────────────────────────────────────────────────────────────────
+local function runConch(commandString: string): (boolean, string)
+	local conch = getConch()
+	if not conch then
+		return false, "Conch backend is not available on the client."
+	end
+
+	-- `conch.execute` needs the client lifecycle running so a local user exists.
+	-- The game normally starts it; if not, start it once ourselves.
+	local function attempt(): (boolean, string?)
+		local ok, err = pcall(function()
+			conch.execute(commandString)
+		end)
+		return ok, err and tostring(err) or nil
+	end
+
+	local ok, err = attempt()
+	if not ok and err and string.find(err, "local user", 1, true) and not Controller.conchReady then
+		-- Lifecycle not initialised on this client yet — start it and retry once.
+		pcall(function()
+			conch.initiate_default_lifecycle()
+		end)
+		Controller.conchReady = true
+		task.wait(0.5)
+		ok, err = attempt()
+	end
+
+	if not ok then
+		return false, "Conch error: " .. tostring(err)
+	end
+	-- Conch command output (and any command-level error) is shown in the game's
+	-- own Conch console; execute() itself does not return a result.
+	return true, "Executed (Conch): " .. commandString
+end
+
+local function runCmdr(commandString: string): (boolean, string)
+	local cmdr = getCmdr()
+	if not cmdr then
+		return false, "Cmdr backend is not available on the client."
+	end
+
+	local ok, response = pcall(function()
+		-- Client-side EvaluateAndRun runs as the local player; server commands
+		-- are forwarded to the server (where the BeforeRun auth hook runs).
+		return cmdr.Dispatcher:EvaluateAndRun(commandString, player, {
+			IsHuman = false,
+		})
+	end)
+
+	if not ok then
+		return false, "Cmdr error: " .. tostring(response)
+	end
+	return true, tostring(response ~= nil and response or ("Executed (Cmdr): " .. commandString))
+end
+
+-- Dispatches a catalog command by its system (never by name alone, so that
+-- names shared between Conch and Cmdr resolve to the right backend).
+local function dispatch(command, args: { string })
+	local commandString = buildCommandString(command.name, args)
+
+	local success: boolean, message: string
+	if command.system == "Cmdr" then
+		success, message = runCmdr(commandString)
+	else
+		success, message = runConch(commandString)
+	end
+
+	notify(message, success and "success" or "error")
+	print(("[AdminPanelController] [%s] %s -> %s"):format(command.system, commandString, success and "OK" or message))
+end
+
+-- Which live-data list (if any) should feed a dropdown for a given arg type.
+local TYPE_TO_LIVE = {
+	player = "players",
+	players = "players",
+	Brainrot = "animals",
+	animalName = "animals",
+	Mutation = "mutations",
+	mutationName = "mutations",
+}
+
+local BOOL_OPTIONS = { "true", "false" }
 
 -- ──────────────────────────────────────────────────────────────────
 -- COMMAND CARD (a boxed, collapsible WindUI Section)
@@ -171,8 +310,7 @@ local function buildCommandCard(command, tab)
 			for i = 1, #(command.args or {}) do
 				table.insert(args, values[i] or "")
 			end
-			executeEvent:FireServer(command.name, args)
-			notify("Sent: " .. command.name, "info")
+			dispatch(command, args)
 		end,
 	})
 end
@@ -215,6 +353,30 @@ local function groupCommands(commands)
 		table.insert(out, { name = g.name, commands = list })
 	end
 	return out
+end
+
+-- ──────────────────────────────────────────────────────────────────
+-- QUICK RUN (resolve the typed name against the catalog to pick a system)
+-- ──────────────────────────────────────────────────────────────────
+local function findCommandByName(name: string, preferSystem: string?)
+	local commands = (Controller.catalog and Controller.catalog.commands) or {}
+	local lower = string.lower(name)
+	local fallback = nil
+	for _, cmd in ipairs(commands) do
+		local names = { string.lower(cmd.name) }
+		for _, alias in ipairs(cmd.aliases or {}) do
+			table.insert(names, string.lower(alias))
+		end
+		for _, candidate in ipairs(names) do
+			if candidate == lower then
+				if not preferSystem or cmd.system == preferSystem then
+					return cmd
+				end
+				fallback = fallback or cmd
+			end
+		end
+	end
+	return fallback
 end
 
 -- ──────────────────────────────────────────────────────────────────
@@ -268,7 +430,9 @@ local function buildPanel()
 	overview:Paragraph({
 		Title = "How to use",
 		Desc = string.format(
-			"Press %s to toggle this panel. Open a command below, fill in the fields, and press Run. Use Quick Run to type any command directly.",
+			"Press %s to toggle this panel. Open a command below, fill in the fields, and press Run. "
+				.. "Conch commands run through the game's Conch console; Cmdr commands run through Cmdr — "
+				.. "both check your permissions on the server. Use Quick Run to type any command directly.",
 			Config.ToggleKey.Name
 		),
 	})
@@ -285,6 +449,7 @@ local function buildPanel()
 
 	local quickName = ""
 	local quickArgs = ""
+	local quickSystem = "Auto"
 	quick:Input({
 		Title = "Command",
 		Placeholder = "e.g. announce",
@@ -299,6 +464,15 @@ local function buildPanel()
 			quickArgs = tostring(text or "")
 		end,
 	})
+	quick:Dropdown({
+		Title = "System",
+		Desc = "Which backend to prefer when a name exists in both.",
+		Values = { "Auto", "Conch", "Cmdr" },
+		Value = "Auto",
+		Callback = function(v)
+			quickSystem = tostring(v or "Auto")
+		end,
+	})
 	quick:Button({
 		Title = "Execute",
 		Icon = "play",
@@ -307,8 +481,13 @@ local function buildPanel()
 				notify("Enter a command name first.", "warning")
 				return
 			end
-			executeEvent:FireServer(quickName, tokenize(quickArgs))
-			notify("Sent: " .. quickName, "info")
+			local prefer = quickSystem ~= "Auto" and quickSystem or nil
+			local command = findCommandByName(quickName, prefer)
+			if not command then
+				notify("Unknown command: " .. quickName, "error")
+				return
+			end
+			dispatch(command, tokenize(quickArgs))
 		end,
 	})
 
@@ -336,12 +515,11 @@ local function buildPanel()
 		pcall(function()
 			Window:Close()
 		end)
-		Controller.visible = false
 	end)
 end
 
 -- ──────────────────────────────────────────────────────────────────
--- CATALOG + VISIBILITY
+-- CATALOG
 -- ──────────────────────────────────────────────────────────────────
 local function ensureCatalog(): boolean
 	if Controller.catalog then
@@ -356,13 +534,6 @@ local function ensureCatalog(): boolean
 	end
 	return false
 end
-
--- ──────────────────────────────────────────────────────────────────
--- RESULTS
--- ──────────────────────────────────────────────────────────────────
-resultEvent.OnClientEvent:Connect(function(success, message)
-	notify(tostring(message), success and "success" or "error")
-end)
 
 -- ──────────────────────────────────────────────────────────────────
 -- BOOT

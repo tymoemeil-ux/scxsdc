@@ -2,18 +2,29 @@
 --[[
 	AdminPanelRemotes
 	-----------------
-	Creates / fetches the RemoteEvent + RemoteFunction used by the admin panel.
+	Creates / fetches the RemoteFunction used by the admin panel.
+
+	IMPORTANT — dispatch is client-side
+	-----------------------------------
+	Both command backends run FROM THE CLIENT, each with its own server-side
+	permission checks, so the panel does NOT ship a "run this command" remote:
+
+		* Conch — `conch.execute(str)` is client-only; it replicates the command
+		  to the server internally and the server checks the player's Conch roles.
+		* Cmdr  — the client `Dispatcher:EvaluateAndRun(str, LocalPlayer)` sends
+		  server commands to the server, which runs the game's BeforeRun auth hook.
+
+	The only remote we need is a RemoteFunction the client uses to pull the live
+	dropdown data (online players / animals / mutations …) that the server can
+	enumerate authoritatively.
 
 	Self-contained on purpose: it does NOT depend on the game's `Net` package,
-	so the panel keeps working even if that package is missing. The remotes are
-	stored in a single Folder under ReplicatedStorage.
+	so the panel keeps working even if that package is missing.
 
 	Location (Rojo): ReplicatedStorage.AdminPanelShared.AdminPanelRemotes
 
 	API:
-		Remotes.GetExecuteEvent()   -> RemoteEvent  (client -> server: run a command)
-		Remotes.GetResultEvent()    -> RemoteEvent  (server -> client: command result / toast)
-		Remotes.GetCatalogFunction()-> RemoteFunction (client -> server: fetch command list + live data)
+		Remotes.GetCatalogFunction() -> RemoteFunction (client -> server: fetch live data + stats)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,8 +33,6 @@ local RunService = game:GetService("RunService")
 local Remotes = {}
 
 local FOLDER_NAME = "AdminPanelRemotes"
-local EXECUTE_EVENT = "ExecuteCommand"
-local RESULT_EVENT = "CommandResult"
 local CATALOG_FN = "GetCatalog"
 
 local isServer = RunService:IsServer()
@@ -60,14 +69,6 @@ local function getOrCreate(className: string, name: string): Instance
 	end
 
 	return folder:WaitForChild(name, 30)
-end
-
-function Remotes.GetExecuteEvent(): RemoteEvent
-	return getOrCreate("RemoteEvent", EXECUTE_EVENT) :: RemoteEvent
-end
-
-function Remotes.GetResultEvent(): RemoteEvent
-	return getOrCreate("RemoteEvent", RESULT_EVENT) :: RemoteEvent
 end
 
 function Remotes.GetCatalogFunction(): RemoteFunction

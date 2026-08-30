@@ -13,10 +13,10 @@ Press  H  →  panel toggles open / closed
 
 | File | Where it goes (Rojo) | Role |
 | --- | --- | --- |
-| `src/server/AdminPanelService.lua` | `ServerScriptService.Services.AdminPanelService` | **Service** – authorises players, serves the command catalog, dispatches commands to Conch/Cmdr. |
-| `src/client/AdminPanelController.client.lua` | `StarterPlayer.StarterPlayerScripts.AdminPanelController` | **Controller / LocalScript** – builds the GUI with WindUI, binds the **H** key, sends commands. |
+| `src/server/AdminPanelService.lua` | `ServerScriptService.Services.AdminPanelService` | **Service** – authorises players (`AdminPanel` attribute) and serves the live dropdown data + catalog stats. |
+| `src/client/AdminPanelController.client.lua` | `StarterPlayer.StarterPlayerScripts.AdminPanelController` | **Controller / LocalScript** – builds the GUI with WindUI, binds the **H** key, and dispatches commands through the correct client backend. |
 | `src/shared/AdminPanelConfig.lua` | `ReplicatedStorage.AdminPanelShared.AdminPanelConfig` | Whitelist + settings (toggle key, theme, title). |
-| `src/shared/AdminPanelRemotes.lua` | `ReplicatedStorage.AdminPanelShared.AdminPanelRemotes` | Creates the RemoteEvent/RemoteFunction (no dependency on the game's `Net`). |
+| `src/shared/AdminPanelRemotes.lua` | `ReplicatedStorage.AdminPanelShared.AdminPanelRemotes` | Creates the RemoteFunction used to fetch live data (no dependency on the game's `Net`). |
 | `src/shared/CommandCatalog.lua` | `ReplicatedStorage.AdminPanelShared.CommandCatalog` | **Auto-generated** list of every command (name, system, args, aliases). |
 | `src/shared/WindUI.lua` | `ReplicatedStorage.AdminPanelShared.WindUI` | Vendored WindUI bundle (v1.6.66, MIT) saved as a ModuleScript. |
 
@@ -32,20 +32,37 @@ two folders, each backed by a different library:
 (`build_catalog.py`). It records **196 commands** (Conch + Cmdr) with their argument
 names/types so the panel can build the right input controls automatically.
 
-### How execution works
+### How execution works — dispatch is client-side
 
-When you click **Run** on a command, the controller collects the argument inputs and
-fires them to the server. `AdminPanelService`:
+Both command systems in this game are **designed to run from the client**, and each
+performs its own permission check on the server. Running them from a server `Script`
+either errors or bypasses those checks, so the controller dispatches on the client:
 
-1. Re-checks the whitelist (the client is never trusted).
-2. Looks the command up in the catalog to learn which backend owns it.
-3. Builds a properly quoted command string and dispatches it:
-   * Conch → `Conch.execute("<cmd> <args>")`
-   * Cmdr → `Cmdr.Dispatcher:EvaluateAndRun("<cmd> <args>", executor)`
-4. Sends the result back as a toast notification.
+* **Conch** — `conch.execute("<cmd> <args>")` is a *client-only* function (it asserts
+  `IS_CLIENT`). It replicates the command to the server internally, where Conch checks
+  the player's roles. (The game grants the `super-user` Conch role to Dev/Lead players
+  in `CommandsService`.) Calling it from the server throws
+  *"cannot run commands outside of the client"* — which is exactly the bug this design
+  avoids.
+* **Cmdr** — the client `Cmdr.Dispatcher:EvaluateAndRun("<cmd> <args>", LocalPlayer)`
+  runs as the local player; server commands are forwarded to the server, where the
+  game's `BeforeRun` hook (`CmdrService`) authorises the executor.
+
+When you click **Run** on a command, the controller:
+
+1. Collects the argument inputs and builds a properly quoted command string.
+2. Dispatches it through the backend named by the command's `system` field
+   (**Conch** or **Cmdr**) — *never* by name alone, because names collide across the
+   two systems (e.g. `announce` exists in both).
+3. Reports the outcome as a toast notification.
+
+The server still gates access two ways: it only tags whitelisted players with the
+`AdminPanel` attribute (so the panel never builds for non-admins), and each backend
+re-verifies permissions server-side when the command is replicated.
 
 The panel also has a **Quick Run** box on the Overview tab for typing any command
-directly (with `"quoted args"` support).
+directly (with `"quoted args"` support and a Conch/Cmdr/Auto system selector to
+disambiguate shared names).
 
 ## Configuration
 
