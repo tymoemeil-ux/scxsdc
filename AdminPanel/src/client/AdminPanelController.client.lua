@@ -823,217 +823,217 @@ local function buildPanel()
 
 	activeCategory(orderedCats[1] and orderedCats[1].name or nil)
 
-	local sidebarItems = {}
-	local pages = {}
-	for _, cat in ipairs(orderedCats) do
-		table.insert(sidebarItems, SidebarItem(cat, #commandsByCategory[cat.name]))
-		table.insert(pages, CategoryPage(cat.name))
-	end
-
-	local uiScale = spring(function()
-		return Controller.visible() and 1 or 0.94
-	end, 0.22, 0.75)
-	local fade = spring(function()
-		return Controller.visible() and 0 or 1
-	end, 0.2)
-
-	local screen = new("ScreenGui")({
-		Name = "CustomAdminPanel",
-		ResetOnSpawn = false,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 999,
-		IgnoreGuiInset = true,
-		Enabled = Controller.visible,
-		[Children] = {
-
-			new("CanvasGroup")({
-				Name = "Window",
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(0.5, 0, 0.5, 0),
-				Size = UDim2.new(0, 900, 0, 580),
-				BackgroundColor3 = T.bg,
-				GroupTransparency = fade,
-				[Children] = {
-					new("UIScale")({ Scale = uiScale }),
-					corner(16),
-					stroke(T.stroke, 1.5, 0),
-
-					new("Frame")({
-						Name = "Header",
-						BackgroundColor3 = T.panel,
-						Size = UDim2.new(1, 0, 0, 58),
-						[Children] = {
-							corner(16),
-
-							new("Frame")({
-								BackgroundColor3 = T.panel,
-								BorderSizePixel = 0,
-								Position = UDim2.new(0, 0, 1, -16),
-								Size = UDim2.new(1, 0, 0, 16),
-							}),
-							new("TextLabel")({
-								Name = "Logo",
-								BackgroundTransparency = 1,
-								Position = UDim2.new(0, 20, 0.5, 0),
-								AnchorPoint = Vector2.new(0, 0.5),
-								Size = UDim2.new(0, 30, 0, 30),
-								Font = FONT_BOLD,
-								TextSize = 24,
-								Text = "🛠️",
-							}),
-							new("TextLabel")({
-								Name = "Title",
-								BackgroundTransparency = 1,
-								Position = UDim2.new(0, 58, 0, 10),
-								Size = UDim2.new(0, 400, 0, 22),
-								Font = FONT_BOLD,
-								TextSize = 18,
-								Text = Config.PanelTitle,
-								TextColor3 = T.text,
-								TextXAlignment = Enum.TextXAlignment.Left,
-							}),
-							new("TextLabel")({
-								Name = "Sub",
-								BackgroundTransparency = 1,
-								Position = UDim2.new(0, 58, 0, 32),
-								Size = UDim2.new(0, 400, 0, 16),
-								Font = FONT,
-								TextSize = 12,
-								Text = string.format(
-									"%d komend • Conch %d • Cmdr %d",
-									stats.Total or #commands,
-									stats.Conch or 0,
-									stats.Cmdr or 0
-								),
-								TextColor3 = T.subtext,
-								TextXAlignment = Enum.TextXAlignment.Left,
-							}),
-
-							new("Frame")({
-								Name = "SearchWrap",
-								BackgroundColor3 = T.field,
-								AnchorPoint = Vector2.new(1, 0.5),
-								Position = UDim2.new(1, -66, 0.5, 0),
-								Size = UDim2.new(0, 240, 0, 34),
-								[Children] = {
-									corner(8),
-									stroke(T.stroke, 1, 0.3),
-									new("TextLabel")({
-										BackgroundTransparency = 1,
-										Position = UDim2.new(0, 10, 0, 0),
-										Size = UDim2.new(0, 18, 1, 0),
-										Font = FONT,
-										TextSize = 14,
-										Text = "🔍",
-										TextColor3 = T.subtext,
-									}),
-									new("TextBox")({
-										Name = "Search",
-										BackgroundTransparency = 1,
-										Position = UDim2.new(0, 32, 0, 0),
-										Size = UDim2.new(1, -42, 1, 0),
-										Font = FONT,
-										TextSize = 14,
-										TextColor3 = T.text,
-										PlaceholderText = "Szukaj komendy…",
-										PlaceholderColor3 = T.subtext,
-										Text = "",
-										ClearTextOnFocus = false,
-										TextXAlignment = Enum.TextXAlignment.Left,
-									}),
-								},
-							}),
-
-							new("TextButton")({
-								Name = "Close",
-								AnchorPoint = Vector2.new(1, 0.5),
-								Position = UDim2.new(1, -20, 0.5, 0),
-								Size = UDim2.new(0, 34, 0, 34),
-								BackgroundColor3 = T.card,
-								Text = "✕",
-								Font = FONT_BOLD,
-								TextSize = 16,
-								TextColor3 = T.subtext,
-								Activated = function()
-									Controller.visible(false)
-								end,
-								[Children] = { corner(8) },
-							}),
-						},
-					}),
-
-					new("Frame")({
-						Name = "Body",
-						BackgroundTransparency = 1,
-						Position = UDim2.new(0, 0, 0, 58),
-						Size = UDim2.new(1, 0, 1, -58),
-						[Children] = {
-							padding(14),
-							hlist(14),
-
-							new("Frame")({
-								Name = "Sidebar",
-								BackgroundColor3 = T.panel,
-								Size = UDim2.new(0, 210, 1, 0),
-								LayoutOrder = 0,
-								[Children] = {
-									corner(12),
-									padding(8),
-									new("ScrollingFrame")({
-										BackgroundTransparency = 1,
-										Size = UDim2.new(1, 0, 1, 0),
-										ScrollBarThickness = 4,
-										ScrollBarImageColor3 = ACCENT,
-										CanvasSize = UDim2.new(0, 0, 0, 0),
-										AutomaticCanvasSize = Enum.AutomaticSize.Y,
-										[Children] = kids(vlist(6), sidebarItems),
-									}),
-								},
-							}),
-
-							new("Frame")({
-								Name = "Content",
-								BackgroundColor3 = T.panel,
-								Size = UDim2.new(1, -224, 1, 0),
-								LayoutOrder = 1,
-								[Children] = kids(corner(12), padding(10), pages),
-							}),
-						},
-					}),
-				},
-			}),
-
-			new("Frame")({
-				Name = "Toasts",
-				BackgroundTransparency = 1,
-				AnchorPoint = Vector2.new(1, 1),
-				Position = UDim2.new(1, -20, 1, -20),
-				Size = UDim2.new(0, 300, 1, -40),
-				[ob.Ref] = function(inst)
-					toastContainer = inst
-				end,
-				[Children] = {
-					new("UIListLayout")({
-						FillDirection = Enum.FillDirection.Vertical,
-						SortOrder = Enum.SortOrder.LayoutOrder,
-						Padding = UDim.new(0, 8),
-						HorizontalAlignment = Enum.HorizontalAlignment.Right,
-						VerticalAlignment = Enum.VerticalAlignment.Bottom,
-					}),
-				},
-			}),
-		},
-	})
-
-	local searchBox = screen:FindFirstChild("Search", true)
-	if searchBox then
-		searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-			searchText(searchBox.Text)
-		end)
-	end
-
-	Controller.screen = screen
 	ob.mount(function()
+		local sidebarItems = {}
+		local pages = {}
+		for _, cat in ipairs(orderedCats) do
+			table.insert(sidebarItems, SidebarItem(cat, #commandsByCategory[cat.name]))
+			table.insert(pages, CategoryPage(cat.name))
+		end
+
+		local uiScale = spring(function()
+			return Controller.visible() and 1 or 0.94
+		end, 0.22, 0.75)
+		local fade = spring(function()
+			return Controller.visible() and 0 or 1
+		end, 0.2)
+
+		local screen = new("ScreenGui")({
+			Name = "CustomAdminPanel",
+			ResetOnSpawn = false,
+			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+			DisplayOrder = 999,
+			IgnoreGuiInset = true,
+			Enabled = Controller.visible,
+			[Children] = {
+
+				new("CanvasGroup")({
+					Name = "Window",
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.new(0.5, 0, 0.5, 0),
+					Size = UDim2.new(0, 900, 0, 580),
+					BackgroundColor3 = T.bg,
+					GroupTransparency = fade,
+					[Children] = {
+						new("UIScale")({ Scale = uiScale }),
+						corner(16),
+						stroke(T.stroke, 1.5, 0),
+
+						new("Frame")({
+							Name = "Header",
+							BackgroundColor3 = T.panel,
+							Size = UDim2.new(1, 0, 0, 58),
+							[Children] = {
+								corner(16),
+
+								new("Frame")({
+									BackgroundColor3 = T.panel,
+									BorderSizePixel = 0,
+									Position = UDim2.new(0, 0, 1, -16),
+									Size = UDim2.new(1, 0, 0, 16),
+								}),
+								new("TextLabel")({
+									Name = "Logo",
+									BackgroundTransparency = 1,
+									Position = UDim2.new(0, 20, 0.5, 0),
+									AnchorPoint = Vector2.new(0, 0.5),
+									Size = UDim2.new(0, 30, 0, 30),
+									Font = FONT_BOLD,
+									TextSize = 24,
+									Text = "🛠️",
+								}),
+								new("TextLabel")({
+									Name = "Title",
+									BackgroundTransparency = 1,
+									Position = UDim2.new(0, 58, 0, 10),
+									Size = UDim2.new(0, 400, 0, 22),
+									Font = FONT_BOLD,
+									TextSize = 18,
+									Text = Config.PanelTitle,
+									TextColor3 = T.text,
+									TextXAlignment = Enum.TextXAlignment.Left,
+								}),
+								new("TextLabel")({
+									Name = "Sub",
+									BackgroundTransparency = 1,
+									Position = UDim2.new(0, 58, 0, 32),
+									Size = UDim2.new(0, 400, 0, 16),
+									Font = FONT,
+									TextSize = 12,
+									Text = string.format(
+										"%d komend • Conch %d • Cmdr %d",
+										stats.Total or #commands,
+										stats.Conch or 0,
+										stats.Cmdr or 0
+									),
+									TextColor3 = T.subtext,
+									TextXAlignment = Enum.TextXAlignment.Left,
+								}),
+
+								new("Frame")({
+									Name = "SearchWrap",
+									BackgroundColor3 = T.field,
+									AnchorPoint = Vector2.new(1, 0.5),
+									Position = UDim2.new(1, -66, 0.5, 0),
+									Size = UDim2.new(0, 240, 0, 34),
+									[Children] = {
+										corner(8),
+										stroke(T.stroke, 1, 0.3),
+										new("TextLabel")({
+											BackgroundTransparency = 1,
+											Position = UDim2.new(0, 10, 0, 0),
+											Size = UDim2.new(0, 18, 1, 0),
+											Font = FONT,
+											TextSize = 14,
+											Text = "🔍",
+											TextColor3 = T.subtext,
+										}),
+										new("TextBox")({
+											Name = "Search",
+											BackgroundTransparency = 1,
+											Position = UDim2.new(0, 32, 0, 0),
+											Size = UDim2.new(1, -42, 1, 0),
+											Font = FONT,
+											TextSize = 14,
+											TextColor3 = T.text,
+											PlaceholderText = "Szukaj komendy…",
+											PlaceholderColor3 = T.subtext,
+											Text = "",
+											ClearTextOnFocus = false,
+											TextXAlignment = Enum.TextXAlignment.Left,
+										}),
+									},
+								}),
+
+								new("TextButton")({
+									Name = "Close",
+									AnchorPoint = Vector2.new(1, 0.5),
+									Position = UDim2.new(1, -20, 0.5, 0),
+									Size = UDim2.new(0, 34, 0, 34),
+									BackgroundColor3 = T.card,
+									Text = "✕",
+									Font = FONT_BOLD,
+									TextSize = 16,
+									TextColor3 = T.subtext,
+									Activated = function()
+										Controller.visible(false)
+									end,
+									[Children] = { corner(8) },
+								}),
+							},
+						}),
+
+						new("Frame")({
+							Name = "Body",
+							BackgroundTransparency = 1,
+							Position = UDim2.new(0, 0, 0, 58),
+							Size = UDim2.new(1, 0, 1, -58),
+							[Children] = {
+								padding(14),
+								hlist(14),
+
+								new("Frame")({
+									Name = "Sidebar",
+									BackgroundColor3 = T.panel,
+									Size = UDim2.new(0, 210, 1, 0),
+									LayoutOrder = 0,
+									[Children] = {
+										corner(12),
+										padding(8),
+										new("ScrollingFrame")({
+											BackgroundTransparency = 1,
+											Size = UDim2.new(1, 0, 1, 0),
+											ScrollBarThickness = 4,
+											ScrollBarImageColor3 = ACCENT,
+											CanvasSize = UDim2.new(0, 0, 0, 0),
+											AutomaticCanvasSize = Enum.AutomaticSize.Y,
+											[Children] = kids(vlist(6), sidebarItems),
+										}),
+									},
+								}),
+
+								new("Frame")({
+									Name = "Content",
+									BackgroundColor3 = T.panel,
+									Size = UDim2.new(1, -224, 1, 0),
+									LayoutOrder = 1,
+									[Children] = kids(corner(12), padding(10), pages),
+								}),
+							},
+						}),
+					},
+				}),
+
+				new("Frame")({
+					Name = "Toasts",
+					BackgroundTransparency = 1,
+					AnchorPoint = Vector2.new(1, 1),
+					Position = UDim2.new(1, -20, 1, -20),
+					Size = UDim2.new(0, 300, 1, -40),
+					[ob.Ref] = function(inst)
+						toastContainer = inst
+					end,
+					[Children] = {
+						new("UIListLayout")({
+							FillDirection = Enum.FillDirection.Vertical,
+							SortOrder = Enum.SortOrder.LayoutOrder,
+							Padding = UDim.new(0, 8),
+							HorizontalAlignment = Enum.HorizontalAlignment.Right,
+							VerticalAlignment = Enum.VerticalAlignment.Bottom,
+						}),
+					},
+				}),
+			},
+		})
+
+		local searchBox = screen:FindFirstChild("Search", true)
+		if searchBox then
+			searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+				searchText(searchBox.Text)
+			end)
+		end
+
+		Controller.screen = screen
 		return screen
 	end, player:WaitForChild("PlayerGui"))
 end
