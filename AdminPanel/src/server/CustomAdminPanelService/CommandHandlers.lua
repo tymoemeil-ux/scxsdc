@@ -190,7 +190,16 @@ reg("Conch", "addspins", function(ctx, a)
 	if amount <= 0 then
 		return "Amount must be positive"
 	end
-	if increaseChannel(target, "CyberSpinWheel.Spins", amount) then
+	if increaseChannel(target, "DivineSpinWheel.Spins", amount) then
+		notifyPlayer(
+			target,
+			string.format(
+				"🎰 Vous avez reçu <b>%d spin%s</b> offert%s par l'admin !",
+				amount,
+				amount > 1 and "s" or "",
+				amount > 1 and "s" or ""
+			)
+		)
 		return ("✅ Added %d spins to %s"):format(amount, target.Name)
 	end
 	return "❌ Player data not found"
