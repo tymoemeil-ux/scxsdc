@@ -84,11 +84,6 @@ Catalog.Commands = {
 			{ name = "Option2", type = "string", optional = false, description = "" },
 			{ name = "Duration", type = "number", optional = true, description = "" },
 			{ name = "AllowSwitch", type = "boolean", optional = true, description = "" },
-			{ name = "Question", type = "string", optional = false, description = "" },
-			{ name = "Option1", type = "string", optional = false, description = "" },
-			{ name = "Option2", type = "string", optional = false, description = "" },
-			{ name = "Duration", type = "number", optional = true, description = "" },
-			{ name = "AllowSwitch", type = "boolean", optional = true, description = "" },
 		},
 	},
 	{
@@ -365,7 +360,6 @@ Catalog.Commands = {
 			{ name = "Brainrot", type = "string", optional = false, description = "" },
 			{ name = "Amount", type = "number", optional = false, description = "" },
 			{ name = "LimitedUses", type = "number", optional = true, description = "" },
-			{ name = "CodeName", type = "string", optional = false, description = "" },
 		},
 	},
 	{
@@ -403,7 +397,6 @@ Catalog.Commands = {
 		args = {
 			{ name = "Event", type = "Event", optional = false, description = "" },
 			{ name = "Duration", type = "number", optional = true, description = "" },
-			{ name = "Event", type = "Event", optional = true, description = "" },
 		},
 	},
 	{
@@ -704,7 +697,6 @@ Catalog.Commands = {
 		description = "Lance une pluie de mutations aleatoires sur ce serveur",
 		aliases = {},
 		args = {
-			{ name = "Amount", type = "number", optional = false, description = "" },
 			{ name = "Amount", type = "number", optional = false, description = "" },
 		},
 	},

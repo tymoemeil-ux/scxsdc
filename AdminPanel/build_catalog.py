@@ -111,6 +111,20 @@ def emit_lua(conch, cmdr):
     conch = [c for c in deduped if c["system"] == "Conch"]
     cmdr = [c for c in deduped if c["system"] == "Cmdr"]
 
+    # Some source files register several commands / repeat their argument list
+    # (multi-register modules). Collapse duplicate argument NAMES within a single
+    # command so the UI shows each parameter once, in first-seen order.
+    for c in deduped:
+        seen_args = set()
+        cleaned = []
+        for a in c.get("args", []):
+            key = a["name"].lower()
+            if key in seen_args:
+                continue
+            seen_args.add(key)
+            cleaned.append(a)
+        c["args"] = cleaned
+
     lines = []
     lines.append("--!strict")
     lines.append("-- AUTO-GENERATED command catalog for the Admin Panel.")

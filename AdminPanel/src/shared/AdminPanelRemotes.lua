@@ -2,21 +2,18 @@
 --[[
 	AdminPanelRemotes
 	-----------------
-	Creates / fetches the RemoteFunction used by the admin panel.
+	Creates / fetches the RemoteFunctions used by the admin panel.
 
-	IMPORTANT — dispatch is client-side
-	-----------------------------------
-	Both command backends run FROM THE CLIENT, each with its own server-side
-	permission checks, so the panel does NOT ship a "run this command" remote:
+	Execution model — dispatch is SERVER-SIDE
+	-----------------------------------------
+	The panel does NOT use Conch or Cmdr. Every command is re-implemented by the
+	server (see CommandHandlers.lua) and executed there. The client only:
 
-		* Conch — `conch.execute(str)` is client-only; it replicates the command
-		  to the server internally and the server checks the player's Conch roles.
-		* Cmdr  — the client `Dispatcher:EvaluateAndRun(str, LocalPlayer)` sends
-		  server commands to the server, which runs the game's BeforeRun auth hook.
+		1. pulls the catalog + live dropdown data via GetCatalog, and
+		2. asks the server to run a command via RunCommand.
 
-	The only remote we need is a RemoteFunction the client uses to pull the live
-	dropdown data (online players / animals / mutations …) that the server can
-	enumerate authoritatively.
+	The server re-checks the AdminPanelConfig whitelist on every request, so the
+	client can never be trusted blindly.
 
 	Self-contained on purpose: it does NOT depend on the game's `Net` package,
 	so the panel keeps working even if that package is missing.
@@ -24,7 +21,8 @@
 	Location (Rojo): ReplicatedStorage.AdminPanelShared.AdminPanelRemotes
 
 	API:
-		Remotes.GetCatalogFunction() -> RemoteFunction (client -> server: fetch live data + stats)
+		Remotes.GetCatalogFunction() -> RemoteFunction (client -> server: fetch data)
+		Remotes.GetRunFunction()     -> RemoteFunction (client -> server: run a command)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,6 +32,7 @@ local Remotes = {}
 
 local FOLDER_NAME = "AdminPanelRemotes"
 local CATALOG_FN = "GetCatalog"
+local RUN_FN = "RunCommand"
 
 local isServer = RunService:IsServer()
 
@@ -73,6 +72,10 @@ end
 
 function Remotes.GetCatalogFunction(): RemoteFunction
 	return getOrCreate("RemoteFunction", CATALOG_FN) :: RemoteFunction
+end
+
+function Remotes.GetRunFunction(): RemoteFunction
+	return getOrCreate("RemoteFunction", RUN_FN) :: RemoteFunction
 end
 
 return Remotes

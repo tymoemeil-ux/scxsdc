@@ -27,7 +27,7 @@
       "Services": {
         "$className": "Folder",
         "AdminPanelService": {
-          "$path": "src/server/AdminPanelService.lua"
+          "$path": "src/server/AdminPanelService"
         }
       }
     },
