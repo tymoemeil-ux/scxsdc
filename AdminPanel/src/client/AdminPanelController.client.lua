@@ -1,27 +1,4 @@
 --!nocheck
---[[
-	AdminPanelController
-	--------------------
-	Client-side controller for the custom Admin Panel.
-
-	This GUI is hand-built on **Obsidian** (https://github.com/veraci-ty/obsidian,
-	MIT, vendored as a ModuleScript) — a small reactive UI library (Fusion/Vide
-	style). Obsidian ships only reactivity + instance primitives, so the whole
-	panel (window, sidebar, category list, search, cards, dropdowns, animations)
-	is a custom component tree written here. That means:
-
-		* No 3rd-party window chrome, so no leftover blur / camera effects when the
-		  panel is hidden — hiding is just ScreenGui.Enabled = false.
-		* Commands are grouped by **category** (Brainroty, Eventy, Gracze, …),
-		  not by their backend (Conch / Cmdr).
-		* Arguments are chosen from **dropdowns** wherever the game exposes a fixed
-		  or live list (players, animals, mutations, traits, lucky blocks, events,
-		  booleans, gradients, …) so you pick instead of typing.
-
-	Opens / closes on the **H** key (AdminPanelConfig.ToggleKey).
-
-	Obsidian location (Rojo): ReplicatedStorage.AdminPanelShared.Obsidian
-]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -29,7 +6,6 @@ local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 
--- ── Shared modules ────────────────────────────────────────────────
 local Shared = ReplicatedStorage:WaitForChild("AdminPanelShared")
 local Config = require(Shared:WaitForChild("AdminPanelConfig"))
 local Remotes = require(Shared:WaitForChild("AdminPanelRemotes"))
@@ -44,9 +20,6 @@ local derive = ob.derive
 local spring = ob.spring
 local Children = ob.Children
 
--- ══════════════════════════════════════════════════════════════════
--- THEME
--- ══════════════════════════════════════════════════════════════════
 local ACCENTS = {
 	Blue = Color3.fromRGB(64, 140, 255),
 	Purple = Color3.fromRGB(151, 105, 255),
@@ -85,9 +58,6 @@ local ACCENT = ACCENTS[Config.PanelAccent] or ACCENTS.Blue
 local FONT = Enum.Font.GothamMedium
 local FONT_BOLD = Enum.Font.GothamBold
 
--- ══════════════════════════════════════════════════════════════════
--- STATE
--- ══════════════════════════════════════════════════════════════════
 local Controller = {}
 Controller.screen = nil
 Controller.visible = source(false)
@@ -97,12 +67,6 @@ Controller.catalog = nil
 local searchText = source("")
 local activeCategory = source(nil)
 
--- ══════════════════════════════════════════════════════════════════
--- SMALL HELPERS
--- ══════════════════════════════════════════════════════════════════
--- Flatten a mix of instances and (nested) arrays into a flat instance list.
--- Obsidian only parents Instance entries directly under the Children key, so
--- any array of children must be flattened before being handed over.
 local function kids(...)
 	local out = {}
 	local function add(v)
@@ -161,10 +125,6 @@ local function hlist(gap, align)
 	})
 end
 
--- ══════════════════════════════════════════════════════════════════
--- CATEGORIES  (grouping by meaning, not by Conch/Cmdr)
--- ══════════════════════════════════════════════════════════════════
--- Ordered list of { name, icon, keywords }. First keyword match wins.
 local CATEGORIES = {
 	{ name = "Brainroty", icon = "🧠", keywords = { "brainrot", "potreveal", "spawninboat", "clearroad" } },
 	{ name = "Lucky Blocki", icon = "🎁", keywords = { "luckyblock" } },
@@ -247,11 +207,6 @@ local function categoryOf(command)
 	return "Inne"
 end
 
--- ══════════════════════════════════════════════════════════════════
--- ARG TYPE → DROPDOWN SOURCE
--- ══════════════════════════════════════════════════════════════════
--- Maps a command-argument type to a live-data key sent by the server, or to a
--- static option list. Anything not listed falls back to a text field.
 local TYPE_TO_LIVE = {
 	player = "players",
 	players = "players",
@@ -272,13 +227,10 @@ local TYPE_TO_LIVE = {
 
 local STATIC_OPTIONS = {
 	boolean = { "true", "false" },
-	-- Announce/gradient style used by several announce commands.
+
 	gradientName = { "rainbow", "og", "yellowred", "zebra", "default", "festive", "radioactive" },
 }
 
--- ══════════════════════════════════════════════════════════════════
--- WIDGET: hoverable button
--- ══════════════════════════════════════════════════════════════════
 local function Button(props)
 	local hover = source(false)
 	local baseColor = props.color or ACCENT
@@ -307,9 +259,6 @@ local function Button(props)
 	})
 end
 
--- ══════════════════════════════════════════════════════════════════
--- WIDGET: text field
--- ══════════════════════════════════════════════════════════════════
 local function TextField(props)
 	return new("Frame")({
 		Name = "TextField",
@@ -343,9 +292,6 @@ local function TextField(props)
 	})
 end
 
--- ══════════════════════════════════════════════════════════════════
--- WIDGET: dropdown (pick from a list)
--- ══════════════════════════════════════════════════════════════════
 local function Dropdown(props)
 	local options = props.options or {}
 	local open = source(false)
@@ -355,7 +301,6 @@ local function Dropdown(props)
 		return open() and 180 or 0
 	end, 0.18)
 
-	-- Build option rows lazily-ish (list is already bounded by the game data).
 	local function optionRows()
 		local rows = {}
 		for i, opt in ipairs(options) do
@@ -403,7 +348,7 @@ local function Dropdown(props)
 		LayoutOrder = props.layoutOrder or 0,
 		ZIndex = 2,
 		[Children] = {
-			-- Header button
+
 			new("TextButton")({
 				Name = "Header",
 				AutoButtonColor = false,
@@ -452,7 +397,7 @@ local function Dropdown(props)
 					open(not open())
 				end,
 			}),
-			-- Options popup
+
 			new("Frame")({
 				Name = "Popup",
 				BackgroundColor3 = T.panel2,
@@ -481,9 +426,6 @@ local function Dropdown(props)
 	})
 end
 
--- ══════════════════════════════════════════════════════════════════
--- DISPATCH
--- ══════════════════════════════════════════════════════════════════
 local function tokenize(raw)
 	local args = {}
 	local i, len = 1, #raw
@@ -509,9 +451,6 @@ local function tokenize(raw)
 	return args
 end
 
--- Toasts are managed imperatively (Obsidian's reactive children only append,
--- so a shrinking list would leave stale frames). We keep a reference to the
--- container frame and create / destroy toast frames directly.
 local toastContainer = nil
 
 local function toast(message, ok)
@@ -579,9 +518,6 @@ local function dispatch(command, args)
 	print(("[AdminPanel] [%s] %s -> %s"):format(command.system, command.name, success and "OK" or message))
 end
 
--- ══════════════════════════════════════════════════════════════════
--- COMMAND CARD
--- ══════════════════════════════════════════════════════════════════
 local function CommandCard(command, layoutOrder)
 	local live = (Controller.catalog and Controller.catalog.live) or {}
 
@@ -642,7 +578,6 @@ local function CommandCard(command, layoutOrder)
 		end
 	end
 
-	-- Run button (always last).
 	table.insert(
 		argWidgets,
 		Button({
@@ -669,7 +604,7 @@ local function CommandCard(command, layoutOrder)
 			stroke(T.stroke, 1, 0.4),
 			padding(14),
 			vlist(10),
-			-- Title row
+
 			new("Frame")({
 				Name = "Head",
 				BackgroundTransparency = 1,
@@ -732,7 +667,7 @@ local function CommandCard(command, layoutOrder)
 					}),
 				},
 			}),
-			-- Controls row (wraps)
+
 			new("Frame")({
 				Name = "Controls",
 				BackgroundTransparency = 1,
@@ -754,9 +689,6 @@ local function CommandCard(command, layoutOrder)
 	})
 end
 
--- ══════════════════════════════════════════════════════════════════
--- CATEGORY PAGE (lazy content built on first view)
--- ══════════════════════════════════════════════════════════════════
 local commandsByCategory = {}
 
 local function CategoryPage(catName)
@@ -781,9 +713,6 @@ local function CategoryPage(catName)
 	})
 end
 
--- ══════════════════════════════════════════════════════════════════
--- SIDEBAR ITEM
--- ══════════════════════════════════════════════════════════════════
 local function SidebarItem(cat, count)
 	local hover = source(false)
 	local isActive = derive(function()
@@ -858,9 +787,6 @@ local function SidebarItem(cat, count)
 	})
 end
 
--- ══════════════════════════════════════════════════════════════════
--- BUILD PANEL
--- ══════════════════════════════════════════════════════════════════
 local function buildPanel()
 	if Controller.built then
 		return
@@ -870,7 +796,6 @@ local function buildPanel()
 	local commands = (Controller.catalog and Controller.catalog.commands) or {}
 	local stats = (Controller.catalog and Controller.catalog.stats) or { Total = #commands }
 
-	-- Group commands into categories (respecting CATEGORIES order).
 	for _, cat in ipairs(CATEGORIES) do
 		commandsByCategory[cat.name] = {}
 	end
@@ -886,7 +811,6 @@ local function buildPanel()
 		end)
 	end
 
-	-- Ordered category list including "Inne" if used.
 	local orderedCats = {}
 	for _, cat in ipairs(CATEGORIES) do
 		if #commandsByCategory[cat.name] > 0 then
@@ -899,7 +823,6 @@ local function buildPanel()
 
 	activeCategory(orderedCats[1] and orderedCats[1].name or nil)
 
-	-- Sidebar items + category pages.
 	local sidebarItems = {}
 	local pages = {}
 	for _, cat in ipairs(orderedCats) do
@@ -907,7 +830,6 @@ local function buildPanel()
 		table.insert(pages, CategoryPage(cat.name))
 	end
 
-	-- Window scale/fade animation.
 	local uiScale = spring(function()
 		return Controller.visible() and 1 or 0.94
 	end, 0.22, 0.75)
@@ -923,7 +845,7 @@ local function buildPanel()
 		IgnoreGuiInset = true,
 		Enabled = Controller.visible,
 		[Children] = {
-			-- Main window (CanvasGroup so the whole thing can fade together)
+
 			new("CanvasGroup")({
 				Name = "Window",
 				AnchorPoint = Vector2.new(0.5, 0.5),
@@ -935,14 +857,14 @@ local function buildPanel()
 					new("UIScale")({ Scale = uiScale }),
 					corner(16),
 					stroke(T.stroke, 1.5, 0),
-					-- Header (absolute layout: logo/title left, search + close right)
+
 					new("Frame")({
 						Name = "Header",
 						BackgroundColor3 = T.panel,
 						Size = UDim2.new(1, 0, 0, 58),
 						[Children] = {
 							corner(16),
-							-- square off the bottom corners
+
 							new("Frame")({
 								BackgroundColor3 = T.panel,
 								BorderSizePixel = 0,
@@ -986,7 +908,7 @@ local function buildPanel()
 								TextColor3 = T.subtext,
 								TextXAlignment = Enum.TextXAlignment.Left,
 							}),
-							-- Search box (right)
+
 							new("Frame")({
 								Name = "SearchWrap",
 								BackgroundColor3 = T.field,
@@ -1021,7 +943,7 @@ local function buildPanel()
 									}),
 								},
 							}),
-							-- Close button (right)
+
 							new("TextButton")({
 								Name = "Close",
 								AnchorPoint = Vector2.new(1, 0.5),
@@ -1039,7 +961,7 @@ local function buildPanel()
 							}),
 						},
 					}),
-					-- Body: sidebar + content
+
 					new("Frame")({
 						Name = "Body",
 						BackgroundTransparency = 1,
@@ -1048,7 +970,7 @@ local function buildPanel()
 						[Children] = {
 							padding(14),
 							hlist(14),
-							-- Sidebar
+
 							new("Frame")({
 								Name = "Sidebar",
 								BackgroundColor3 = T.panel,
@@ -1068,7 +990,7 @@ local function buildPanel()
 									}),
 								},
 							}),
-							-- Content
+
 							new("Frame")({
 								Name = "Content",
 								BackgroundColor3 = T.panel,
@@ -1080,7 +1002,7 @@ local function buildPanel()
 					}),
 				},
 			}),
-			-- Toast overlay
+
 			new("Frame")({
 				Name = "Toasts",
 				BackgroundTransparency = 1,
@@ -1103,7 +1025,6 @@ local function buildPanel()
 		},
 	})
 
-	-- Wire the search box + live filtering after the tree exists.
 	local searchBox = screen:FindFirstChild("Search", true)
 	if searchBox then
 		searchBox:GetPropertyChangedSignal("Text"):Connect(function()
@@ -1117,8 +1038,6 @@ local function buildPanel()
 	end, player:WaitForChild("PlayerGui"))
 end
 
--- Filtering: hide cards that don't match the search, and auto-switch the page.
--- (Runs as a plain connection; cards expose their command name via Name.)
 local function applySearchFilter()
 	local q = string.lower(searchText())
 	if not Controller.screen then
@@ -1143,9 +1062,6 @@ local function applySearchFilter()
 	end
 end
 
--- ══════════════════════════════════════════════════════════════════
--- CATALOG + BOOT
--- ══════════════════════════════════════════════════════════════════
 local function ensureCatalog()
 	if Controller.catalog then
 		return true
@@ -1192,7 +1108,6 @@ task.spawn(function()
 	end
 	buildPanel()
 
-	-- Search filter: react to typing.
 	ob.root(function()
 		ob.effect(function()
 			searchText()

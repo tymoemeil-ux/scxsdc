@@ -1,34 +1,4 @@
 --!nonstrict
---[[
-	Helpers
-	===============
-	Hand-written, server-side re-implementations of EVERY admin command that the
-	original game shipped through Conch (CommandsService/Commands) and Cmdr
-	(CmdrService/Commands/CustomCommands).
-
-	The admin panel does NOT depend on Conch or Cmdr being present or registered.
-	Each handler below talks directly to the game's own services / data modules,
-	reproducing the behaviour of the original command as faithfully as possible.
-
-	Contract
-	--------
-		handlers[<lowercased command name>] = function(ctx, args) -> string
-			ctx  = { player = Player, Executor = Player }  (both point at the caller)
-			args = ordered array of already-typed arguments, in the SAME order the
-			       CommandCatalog lists them for that command.
-		The returned string is shown back to the admin in the panel.
-
-	Cross-server commands
-	---------------------
-	Some original commands fanned out to every server via MessagingService /
-	MemoryStore / the game's `_G.MessagingHub`. Those global hops are attempted
-	best-effort (wrapped in pcall) but the command ALWAYS performs its effect on
-	the current server so it works even when cross-server messaging is
-	unavailable (e.g. Studio). This mirrors how most of the source commands were
-	written (local effect first, publish second).
-
-	Rojo location: ServerScriptService.Services.CustomAdminPanelService (child module)
-]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -41,9 +11,6 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 
--- ══════════════════════════════════════════════════════════════════
---  SAFE REQUIRE HELPERS
--- ══════════════════════════════════════════════════════════════════
 local _svcCache = {}
 local function svc(name)
 	if _svcCache[name] ~= nil then
@@ -77,7 +44,6 @@ local function shared(name)
 	return ok and m or nil
 end
 
--- The game's Net package exposes RemoteEvent/RemoteFunction by name.
 local function netEvent(name)
 	local Net = pkg("Net")
 	if not Net then
@@ -100,9 +66,6 @@ local function netFunction(name)
 	return ok and remote or nil
 end
 
--- ══════════════════════════════════════════════════════════════════
---  ARGUMENT / VALUE HELPERS
--- ══════════════════════════════════════════════════════════════════
 local function toNumber(v, default)
 	local n = tonumber(v)
 	if n == nil then
@@ -126,7 +89,6 @@ local function isBlank(v)
 	return v == nil or v == "" or (type(v) == "string" and v:match("^%s*$") ~= nil)
 end
 
--- Resolve a single player from a Player instance or a username / display name.
 local function resolvePlayer(v)
 	if typeof(v) == "Instance" and v:IsA("Player") then
 		return v
@@ -140,7 +102,7 @@ local function resolvePlayer(v)
 			return p
 		end
 	end
-	-- partial / display-name fallback
+
 	for _, p in ipairs(Players:GetPlayers()) do
 		if
 			string.lower(p.Name):find(needle, 1, true)
@@ -152,7 +114,6 @@ local function resolvePlayer(v)
 	return nil
 end
 
--- Resolve a list of players. Supports "all"/"others"/"me" and comma lists.
 local function resolvePlayers(v, executor)
 	local result = {}
 	if typeof(v) == "Instance" and v:IsA("Player") then
@@ -199,7 +160,6 @@ local function resolvePlayers(v, executor)
 	return result
 end
 
--- Find an animal definition by data key, DisplayName or Name.
 local function findAnimal(query)
 	local Animals = data("Animals")
 	if not Animals or query == nil then
@@ -213,7 +173,7 @@ local function findAnimal(query)
 			return def, key
 		end
 	end
-	-- case-insensitive fallback
+
 	local low = string.lower(tostring(query))
 	for key, def in pairs(Animals) do
 		if type(def) == "table" then
@@ -231,7 +191,7 @@ end
 
 local function validMutation(m)
 	if isBlank(m) or m == "Normal" or m == "None" or m == "Default" then
-		return nil, true -- no mutation, but valid
+		return nil, true
 	end
 	local Mutations = data("Mutations")
 	if Mutations and Mutations[m] then
@@ -240,7 +200,6 @@ local function validMutation(m)
 	return nil, false
 end
 
--- Parse comma / space separated trait list, keeping only valid traits.
 local function parseTraits(v)
 	local out = {}
 	if v == nil then
@@ -274,7 +233,6 @@ local function parseTraits(v)
 	return out
 end
 
--- Broadcast helpers built on the game's NotificationService remote.
 local function notifyPlayer(player, text, duration, sound, position)
 	local remote = netEvent("NotificationService/Notify")
 	if remote and player then
@@ -283,7 +241,7 @@ local function notifyPlayer(player, text, duration, sound, position)
 		end)
 		return true
 	end
-	-- fallback to NotificationService module
+
 	local NS = svc("NotificationService")
 	if NS and NS.Notify then
 		pcall(NS.Notify, player, text, duration or 5, sound)

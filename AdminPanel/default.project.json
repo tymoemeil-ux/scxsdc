@@ -16,6 +16,9 @@
         "CommandCatalog": {
           "$path": "src/shared/CommandCatalog.lua"
         },
+        "CommandCategories": {
+          "$path": "src/shared/CommandCategories.lua"
+        },
         "Obsidian": {
           "$path": "src/shared/Obsidian.lua"
         }

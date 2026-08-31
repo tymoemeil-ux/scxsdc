@@ -1,26 +1,4 @@
 --!nonstrict
---[[
-	CommandHandlers
-	===============
-	The registry of hand-written server-side handlers for every admin command.
-	See Helpers.lua for the shared utilities and the calling contract.
-
-	Registration
-	------------
-		reg("Conch", "setmoney", function(ctx, a) ... end)
-		reg("Cmdr",  "announce",  function(ctx, a) ... end)
-
-	Handlers are keyed by "<system>::<exactName>" so that same-system,
-	case-only duplicates (NukeBase vs nukebase — both real, different commands)
-	and cross-system duplicates (Conch announce vs Cmdr announce) never clash.
-
-		ctx  = { player = Player, Executor = Player }  (both = caller)
-		a    = ordered argument array, matching the CommandCatalog arg order.
-	Returns a status string shown back to the admin.
-
-	Every handler talks to the game's own services directly — no Conch, no Cmdr.
-	Cross-server fan-out is best-effort (pcall'd); the local effect always runs.
-]]
 
 local H = require(script.Parent.Helpers)
 
@@ -48,14 +26,9 @@ local function reg(system, name, fn)
 	Registry[system .. "::" .. name] = fn
 end
 
--- Look up a handler for a catalog command entry.
 function Registry.get(system, name)
 	return Registry[system .. "::" .. name]
 end
-
--- ══════════════════════════════════════════════════════════════════
---  SHARED LOCAL HELPERS
--- ══════════════════════════════════════════════════════════════════
 
 local function increaseChannel(target, key, amount)
 	local ch = channelFor(target)
@@ -95,7 +68,6 @@ local function luckWindow(seconds)
 	return Workspace:GetServerTimeNow() + seconds
 end
 
--- Spawn one animal via AnimalService with graceful fallback.
 local function spawnCustom(animalData, mut, traits, arg4, arg5, arg6)
 	local Animal = svc("AnimalService")
 	if not Animal or not Animal.spawnAnimalCustom then
@@ -104,10 +76,6 @@ local function spawnCustom(animalData, mut, traits, arg4, arg5, arg6)
 	local ok, err = pcall(Animal.spawnAnimalCustom, animalData, mut, traits, arg4, arg5, arg6)
 	return ok, err
 end
-
--- ══════════════════════════════════════════════════════════════════
---  MONEY / CURRENCY
--- ══════════════════════════════════════════════════════════════════
 
 reg("Conch", "setmoney", function(ctx, a)
 	local target = resolvePlayer(a[1])
@@ -176,10 +144,6 @@ reg("Conch", "setgoldcoins", function(ctx, a)
 	end
 	return "❌ Player data not found"
 end)
-
--- ══════════════════════════════════════════════════════════════════
---  SPINS
--- ══════════════════════════════════════════════════════════════════
 
 reg("Conch", "addspins", function(ctx, a)
 	local target = resolvePlayer(a[1])
@@ -264,10 +228,6 @@ reg("Conch", "setsteals", function(ctx, a)
 	return "❌ Player data not found"
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  LUCK
--- ══════════════════════════════════════════════════════════════════
-
 reg("Conch", "addluck", function(ctx, a)
 	local Luck = svc("LuckService")
 	if not Luck then
@@ -345,10 +305,6 @@ reg("Cmdr", "setserverluck", function(ctx, a)
 	Luck:StartLuck(mult, Workspace:GetServerTimeNow() + duration)
 	return ("✅ Server luck %sx for %ds"):format(tostring(mult), duration)
 end)
-
--- ══════════════════════════════════════════════════════════════════
---  PLAYER / CHARACTER
--- ══════════════════════════════════════════════════════════════════
 
 local function humanoidOf(player)
 	local char = player and player.Character
@@ -444,7 +400,7 @@ reg("Conch", "forcespeed", function(ctx, a)
 	if hum then
 		hum.WalkSpeed = speed
 	end
-	-- keep re-applying while forced
+
 	task.spawn(function()
 		while _G.forcedSpeeds[target.UserId] == speed and target.Parent do
 			local h = humanoidOf(target)
@@ -541,11 +497,6 @@ reg("Cmdr", "getplayerjobid", function(ctx, a)
 	return ("❌ Player '%s' not found on this server."):format(tostring(a[1]))
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  BRAINROT / ANIMAL SPAWNING
--- ══════════════════════════════════════════════════════════════════
-
--- Spawn a road brainrot: (Brainrot, Mutation?, Amount?, Traits?)
 local function spawnRoadCmd(a)
 	local animalData, key = findAnimal(a[1])
 	if not animalData then
@@ -682,7 +633,6 @@ reg("Conch", "spawnfakeinbase", spawnFakeInBase)
 reg("Conch", "spawnfakeinbaseforplayer", spawnFakeInBase)
 
 reg("Conch", "globalspawnfakeinbase", function(ctx, a)
-	-- global fake in base for everyone on this server
 	local animalData = findAnimal(a[1])
 	if not animalData then
 		return ("❌ Brainrot '%s' not found."):format(tostring(a[1]))
@@ -701,7 +651,6 @@ reg("Conch", "globalspawnfakeinbase", function(ctx, a)
 	return ("✅ Fake %s → every base (global)"):format(animalData.DisplayName)
 end)
 
--- addbrainrot (Conch): Player, Brainrot, Mutation, Amount?, Traits?
 reg("Conch", "addbrainrot", function(ctx, a)
 	local target = resolvePlayer(a[1])
 	if not target then
@@ -728,7 +677,6 @@ reg("Conch", "addbrainrot", function(ctx, a)
 	return ("✅ Added %dx %s to %s's base"):format(amount, animalData.DisplayName, target.Name)
 end)
 
--- addbrainrot (Cmdr): player, animalName, mutationName?, Traits(string)?
 reg("Cmdr", "addbrainrot", function(ctx, a)
 	local target = resolvePlayer(a[1])
 	if not target then
@@ -783,7 +731,6 @@ reg("Conch", "forceluckybrainrot", function(ctx, a)
 	return ("✅ Forced lucky brainrot %s for %s"):format(animalData.DisplayName, target.Name)
 end)
 
--- Lucky blocks
 reg("Conch", "spawnluckyblock", function(ctx, a)
 	local Animals = data("Animals")
 	local key = a[1]
@@ -878,9 +825,6 @@ reg("Conch", "spawnluckyblockrandommutations", function(ctx, a)
 	return ("✅ Random-mutation lucky blocks queued (%d)"):format(amount)
 end)
 
--- global / backroom spawns -----------------------------------------------------
-
--- spawnglobalbrainrot (Conch): Brainrot, Amount?, Mutation?, Traits?
 reg("Conch", "spawnglobalbrainrot", function(ctx, a)
 	local animalData, key = findAnimal(a[1])
 	if not animalData then
@@ -903,7 +847,6 @@ reg("Conch", "spawnglobalbrainrot", function(ctx, a)
 	return ("✅ Global spawn of %dx %s sent to all servers"):format(amount, animalData.DisplayName or key)
 end)
 
--- spawnglobalbrainrot (Cmdr): Animal, Amount?, Mutation?, Traits?, Speed?, JobId?
 reg("Cmdr", "spawnglobalbrainrot", function(ctx, a)
 	local animalData, key = findAnimal(a[1])
 	if not animalData then
@@ -948,7 +891,6 @@ reg("Conch", "spawnbrainrotglobalalltraits", function(ctx, a)
 	return "✅ Global spawn (all traits) sent to all servers"
 end)
 
--- backroom spawns require the Backrooms to be active
 local function spawnBackroom(a, isGlobal)
 	local animalData, key = findAnimal(a[1])
 	if not animalData then
@@ -957,12 +899,10 @@ local function spawnBackroom(a, isGlobal)
 	local mut, mutOk
 	local amount, traits
 	if isGlobal then
-		-- Brainrot, Amount?, Mutation?, Traits?
 		amount = math.clamp(toNumber(a[2], 1), 1, 1000)
 		mut, mutOk = validMutation(a[3])
 		traits = parseTraits(a[4])
 	else
-		-- Brainrot, Mutation?, Traits? (+ Amount for spawnbrainrotbackroom)
 		mut, mutOk = validMutation(a[2])
 		amount = math.clamp(toNumber(a[4] or a[3], 1), 1, 1000)
 		traits = parseTraits(a[3])
@@ -1077,7 +1017,7 @@ reg("Conch", "clearroad", function()
 		end)
 		return "✅ Road cleared"
 	end
-	-- fallback: destroy tagged road animals
+
 	local removed = 0
 	local movingAnimals = Workspace:FindFirstChild("MovingAnimals")
 	if movingAnimals then
@@ -1089,7 +1029,6 @@ reg("Conch", "clearroad", function()
 	return ("✅ Cleared %d road animal(s)"):format(removed)
 end)
 
--- spawninboatglobal / spawnbrainrotcanoe variants
 reg("Conch", "spawninboatglobal", function(ctx, a)
 	local animalData, key = findAnimal(a[1])
 	if not animalData then
@@ -1127,7 +1066,6 @@ reg("Conch", "spawngloballuckyblock", function(ctx, a)
 	return "✅ Global lucky block spawned"
 end)
 
--- spawnramdommutations (sic): Brainrot?, Amount, TotalServers?
 reg("Conch", "spawnramdommutations", function(ctx, a)
 	local amount = math.clamp(toNumber(a[2], 1), 1, 1000)
 	local Animals = data("Animals")
@@ -1164,7 +1102,6 @@ reg("Conch", "spawnramdommutations", function(ctx, a)
 	return ("✅ Spawned %d random-mutation brainrot(s)"):format(amount)
 end)
 
--- spawnrandomserverog / secret: chance to spawn a rare brainrot per server
 local function spawnRandomRarity(rarity, a)
 	local servers = math.clamp(toNumber(a[1], 1), 1, 100)
 	local Animals = data("Animals")
@@ -1191,7 +1128,6 @@ reg("Conch", "spawnrandomserversecret", function(ctx, a)
 	return spawnRandomRarity("Secret", a)
 end)
 
--- spawnrandomserverbrainrot (Conch): Brainrot, Amount, Servers
 reg("Conch", "spawnrandomserverbrainrot", function(ctx, a)
 	local animalData, key = findAnimal(a[1])
 	if not animalData then
@@ -1209,7 +1145,6 @@ reg("Conch", "spawnrandomserverbrainrot", function(ctx, a)
 	return ("spawned %dx %s on %d server(s)"):format(amount, animalData.DisplayName or key, servers)
 end)
 
--- spawnrandomserverbrainrot (Cmdr): Brainrot, Amount?, Mutation?
 reg("Cmdr", "spawnrandomserverbrainrot", function(ctx, a)
 	local animalData, key = findAnimal(a[1])
 	if not animalData then
@@ -1227,7 +1162,6 @@ reg("Cmdr", "spawnrandomserverbrainrot", function(ctx, a)
 	return ("✅ Spawned %s x%d across servers!"):format(animalData.DisplayName or key, amount)
 end)
 
--- spawnworldbrainrot (Cmdr)
 reg("Cmdr", "spawnworldbrainrot", function(ctx, a)
 	local target = resolvePlayer(a[1])
 	if not target then
@@ -1275,11 +1209,6 @@ reg("Cmdr", "spawnworldbrainrot", function(ctx, a)
 	return "Error: Failed to spawn brainrot"
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  ANNOUNCEMENTS
--- ══════════════════════════════════════════════════════════════════
-
--- Send a formatted announcement to everyone on this server, optionally global.
 local function broadcastAnnounce(text, wrap, mode, topic)
 	if isBlank(text) then
 		return "❌ Text required"
@@ -1294,7 +1223,6 @@ local function broadcastAnnounce(text, wrap, mode, topic)
 end
 
 reg("Conch", "announce", function(ctx, a)
-	-- text, hackermode?, jobid?
 	local text = a[1]
 	if isBlank(text) then
 		return "❌ Text required"
@@ -1374,7 +1302,6 @@ reg("Conch", "patchnoteglobal", function()
 	return "Patch notes sent to all servers!"
 end)
 
--- Cmdr countdown
 reg("Cmdr", "countdown", function(ctx, a)
 	local CDS = svc("GlobalCountdownService")
 	if not CDS or not CDS.UpdateEvent then
@@ -1513,10 +1440,6 @@ reg("Cmdr", "stopalltimers", function(ctx, a)
 	return "[StopAllTimers] ✓ Stopped all timers."
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  EVENTS
--- ══════════════════════════════════════════════════════════════════
-
 local function eventService()
 	return svc("EventService")
 end
@@ -1613,7 +1536,7 @@ reg("Conch", "startadminabuse", function(ctx)
 	if #available == 0 then
 		return "No available events found."
 	end
-	-- shuffle & pick 4
+
 	for i = #available, 2, -1 do
 		local j = math.random(1, i)
 		available[i], available[j] = available[j], available[i]
@@ -1629,7 +1552,6 @@ reg("Conch", "startadminabuse", function(ctx)
 	return ("ADMIN ABUSE! %d events started: %s"):format(#picked, table.concat(picked, ", "))
 end)
 
--- Cmdr event commands
 reg("Cmdr", "startevent", function(ctx, a)
 	local ES = eventService()
 	if not ES or not ES.ExecuteEvent then
@@ -1742,7 +1664,6 @@ reg("Cmdr", "stopglobalevent", function(ctx, a)
 	return ("✅ Stopped global event '%s'"):format(name)
 end)
 
--- remoteexecuteevent (Conch): Player, Event, Duration?
 reg("Conch", "remoteexecuteevent", function(ctx, a)
 	local ES = eventService()
 	local name = tostring(a[2] or "")
@@ -1758,15 +1679,10 @@ reg("Conch", "remoteexecuteevent", function(ctx, a)
 	return ("✅ Event '%s' → %s's server (broadcast)"):format(name, tostring(a[1]))
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  CRAFTING
--- ══════════════════════════════════════════════════════════════════
-
 local function craftService()
 	return svc("CraftingMachineService")
 end
 
--- Build a recipe {ingredients} from a list of brainrot arg values.
 local function collectIngredients(...)
 	local out = {}
 	for _, v in ipairs({ ... }) do
@@ -1856,15 +1772,12 @@ reg("Conch", "addcraftingmachineglobal", function(ctx, a)
 	return addCraft(a, true)
 end)
 reg("Conch", "craftrecepie", function(ctx, a)
-	-- Result, Ing1..4, Limit? — treat as custom recipe
 	return addCraft(a, false)
 end)
 reg("Conch", "globalcraftrecepie", function(ctx, a)
-	-- Max Crafts, Result, Ing1..4
 	return addCraft({ a[2], a[3], a[4], a[5], a[6] }, true)
 end)
 reg("Conch", "addcraftingmachinelimited", function(ctx, a)
-	-- Nb, Result, Limit, Ing1..4
 	return addCraft({ a[2], a[4], a[5], a[6], a[7] }, false)
 end)
 
@@ -1900,7 +1813,6 @@ reg("Conch", "globalskipcraftingtimer", function()
 	return "✅ Crafting timers skipped (global)"
 end)
 
--- Cmdr crafting
 reg("Cmdr", "setglobalcraft", function(ctx, a)
 	local CMS = craftService()
 	if not CMS or not CMS.SetGlobalRecipe then
@@ -1950,10 +1862,6 @@ reg("Cmdr", "removeglobalcraft", function(ctx, a)
 	end)
 	return ok and ("✅ Global recipe removed: key=%s"):format(a[1]) or ("Failed: " .. tostring(err))
 end)
-
--- ══════════════════════════════════════════════════════════════════
---  FUSE MACHINE
--- ══════════════════════════════════════════════════════════════════
 
 reg("Conch", "forcefuse", function(ctx, a)
 	local target = resolvePlayer(a[1])
@@ -2033,7 +1941,6 @@ reg("Conch", "globalpotreveal", function()
 	return "✅ Gold pot revealed (global)"
 end)
 
--- Cmdr globalmachine
 reg("Cmdr", "globalmachine", function(ctx, a)
 	local MS = svc("MachineService")
 	if not MS then
@@ -2057,10 +1964,6 @@ reg("Cmdr", "globalmachine", function(ctx, a)
 		or ("Removed global override for %s's group."):format(name)
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  DATA / RESET / LEADERBOARD
--- ══════════════════════════════════════════════════════════════════
-
 reg("Conch", "resetdata", function(ctx, a)
 	local target = resolvePlayer(a[1])
 	if not target then
@@ -2077,12 +1980,11 @@ reg("Conch", "resetdata", function(ctx, a)
 end)
 
 reg("Cmdr", "resetdata", function(ctx, a)
-	-- players, [confirmation]
 	local targets = resolvePlayers(a[1], ctx.Executor)
 	if #targets == 0 then
 		return "❌ No players found"
 	end
-	-- If the command form has a confirmation arg, require CONFIRM.
+
 	local confirmation = a[2]
 	if type(confirmation) == "string" and confirmation ~= "CONFIRM" and confirmation ~= "" then
 		return "❌ Type 'CONFIRM' to reset data. This is IRREVERSIBLE!"
@@ -2218,7 +2120,6 @@ reg("Conch", "lbunban", function(ctx, a)
 	return ("✅ %s leaderboard-unbanned"):format(tostring(a[1]))
 end)
 
--- global ban / unban
 reg("Conch", "banglobal", function(ctx, a)
 	local name = tostring(a[1] or "")
 	local reason = tostring(a[2] or "Banned by administrator")
@@ -2269,10 +2170,6 @@ reg("Conch", "Timeban", function(ctx, a)
 	return ("✅ %s timebanned for %d minute(s). Reason: %s"):format(name, minutes, reason)
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  ITEMS
--- ══════════════════════════════════════════════════════════════════
-
 local function giveItemTo(player, itemName, permanent)
 	local ItemsFolder = ReplicatedStorage:FindFirstChild("Items")
 	if not ItemsFolder then
@@ -2305,7 +2202,6 @@ reg("Conch", "giveitem", function(ctx, a)
 end)
 
 reg("Cmdr", "giveitem", function(ctx, a)
-	-- Item, User
 	local target = resolvePlayer(a[2])
 	if not target then
 		return "❌ Player not found"
@@ -2347,10 +2243,6 @@ reg("Conch", "removeitem", function(ctx, a)
 	return ("⚠️ Item '%s' not found in %s's inventory."):format(itemName, target.Name)
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  BASE / PLOT
--- ══════════════════════════════════════════════════════════════════
-
 local function nukeBase(a)
 	local target = resolvePlayer(a[1])
 	if not target then
@@ -2365,7 +2257,7 @@ local function nukeBase(a)
 		return "❌ No base found!"
 	end
 	local Debris = game:GetService("Debris")
-	-- explode visuals across the base
+
 	for _, part in ipairs(plot:GetDescendants()) do
 		if part:IsA("BasePart") then
 			local ex = Instance.new("Explosion")
@@ -2376,7 +2268,7 @@ local function nukeBase(a)
 			ex.Parent = Workspace
 		end
 	end
-	-- restore the base template if we can
+
 	pcall(function()
 		local baseTemplate = ServerStorage:FindFirstChild("BasesData")
 			and ServerStorage.BasesData:FindFirstChild(plot.Name)
@@ -2543,7 +2435,6 @@ local function unlockIndexPlayers(targets, variant)
 	return ("✅ Unlocked index (%s) for %d player(s)"):format(variant, count)
 end
 reg("Conch", "unlockindex", function(ctx, a)
-	-- Player, Mutation (optional)
 	local target = resolvePlayer(a[1])
 	if not target then
 		return "❌ Player not found"
@@ -2551,7 +2442,6 @@ reg("Conch", "unlockindex", function(ctx, a)
 	return unlockIndexPlayers({ target }, a[2] or "all")
 end)
 reg("Cmdr", "unlockindex", function(ctx, a)
-	-- players, variant
 	local targets = resolvePlayers(a[1], ctx.Executor)
 	if #targets == 0 then
 		return "❌ No players found"
@@ -2595,7 +2485,7 @@ local function addToSammysBase(a)
 	local podiumIndex = toNumber(a[2], 1)
 	local mut = validMutation(a[3])
 	local traits = parseTraits(a[4])
-	-- Sammy is a fixed helper account in the original; add to first available admin base.
+
 	local Sammy = resolvePlayer("Sammy") or Players:GetPlayers()[1]
 	if not Sammy then
 		return "❌ No target base available"
@@ -2611,10 +2501,6 @@ local function addToSammysBase(a)
 	return ("✅ Added %s to slot #%d"):format(key, podiumIndex)
 end
 reg("Conch", "addtosammysbase", addToSammysBase)
-
--- ══════════════════════════════════════════════════════════════════
---  TELEPORT / SERVERS
--- ══════════════════════════════════════════════════════════════════
 
 reg("Conch", "joinplayer", function(ctx, a)
 	local username = tostring(a[1] or "")
@@ -2642,7 +2528,6 @@ reg("Conch", "inviteplayer", function(ctx, a)
 end)
 
 reg("Conch", "privateserver", function(ctx, a)
-	-- Action?, Pseudo
 	local action = not isBlank(a[1]) and tostring(a[1]) or "invite"
 	local pseudo = tostring(a[2] or a[1] or "")
 	pcall(function()
@@ -2703,10 +2588,6 @@ reg("Cmdr", "InitiateShutdown", function(ctx, a)
 	end)
 	return "✅ Initiated global shutdown."
 end)
-
--- ══════════════════════════════════════════════════════════════════
---  CODES
--- ══════════════════════════════════════════════════════════════════
 
 local function codesService()
 	return svc("CodesService") or svc("CodeService")
@@ -2812,10 +2693,6 @@ reg("Cmdr", "removeglobalcode", function(ctx, a)
 		or ("Failed: " .. tostring(err))
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  MUTATION RAIN / LUCKY BLOCK RAIN / SNAP
--- ══════════════════════════════════════════════════════════════════
-
 reg("Conch", "mutationrain", function(ctx, a)
 	local amount = math.clamp(toNumber(a[1], 1), 1, 1000)
 	local ES = eventService()
@@ -2872,7 +2749,6 @@ reg("Cmdr", "luckyblockrain", function(ctx, a)
 end)
 
 reg("Cmdr", "globalsnap", function(ctx, a)
-	-- Event, Username?, Type?, JobId?
 	local eventName = tostring(a[1] or "")
 	local ES = eventService()
 	if ES and ES.ExecuteEvent then
@@ -2914,10 +2790,6 @@ reg("Conch", "snapskin", function(ctx, a)
 	publish("SnapSkin", { player = target.Name })
 	return ("✅ Snap skin applied to %s"):format(target.Name)
 end)
-
--- ══════════════════════════════════════════════════════════════════
---  REMOTE (cross-server) BRAINROT WRAPPERS
--- ══════════════════════════════════════════════════════════════════
 
 reg("Conch", "remoteaddbrainrot", function(ctx, a)
 	local d, key = findAnimal(a[2])
@@ -2996,10 +2868,6 @@ reg("Conch", "remoteremovebrainrot", function(ctx, a)
 	publish("RemoteRemoveBrainrot", { targetName = tostring(a[1]), slot = slot })
 	return ("✅ Remove brainrot → %s's slot #%s (broadcast)"):format(tostring(a[1]), tostring(slot))
 end)
-
--- ══════════════════════════════════════════════════════════════════
---  POLLS
--- ══════════════════════════════════════════════════════════════════
 
 reg("Conch", "startpoll", function(ctx, a)
 	local PollService = svc("PollService")
@@ -3089,10 +2957,6 @@ reg("Conch", "startfakepoll", function(ctx, a)
 	)
 end)
 
--- ══════════════════════════════════════════════════════════════════
---  FFLAGS
--- ══════════════════════════════════════════════════════════════════
-
 local function parseFlagValue(str)
 	if str == "nil" or str == "null" then
 		return nil
@@ -3136,10 +3000,6 @@ reg("Cmdr", "setfflag", function(ctx, a)
 	local display = value == nil and "nil" or tostring(value)
 	return ("Set FFlag '%s' = %s (%s)"):format(key, display, typeof(value))
 end)
-
--- ══════════════════════════════════════════════════════════════════
---  FLASH SALES / SHOP / MERCHANT / STOCK
--- ══════════════════════════════════════════════════════════════════
 
 reg("Cmdr", "flashsale", function(ctx, a)
 	local Shop = svc("ShopService")
@@ -3288,10 +3148,6 @@ reg("Conch", "setstockBrainrotShopGlobal", function(ctx, a)
 	end)
 	return ("✅ Set global brainrot-shop stock of '%s' to %d"):format(brainrotName, amount)
 end)
-
--- ══════════════════════════════════════════════════════════════════
---  PROMPTS / SOUND / MISC CMDR
--- ══════════════════════════════════════════════════════════════════
 
 reg("Cmdr", "promptpurchase", function(ctx, a)
 	local kind = string.lower(tostring(a[1] or ""))
