@@ -36,8 +36,8 @@ Config.AllowStudioTesting = true
 -- ────────────────────────────────────────────────────────────────
 Config.ToggleKey = Enum.KeyCode.H -- press H to open / close the panel
 Config.PanelTitle = "Admin Panel"
-Config.PanelTheme = "Dark" -- Cascade theme: "Dark" or "Light"
-Config.PanelAccent = "Blue" -- Cascade accent: Blue, Purple, Pink, Red, Orange, Yellow, Green, Graphite
+Config.PanelTheme = "Dark" -- Panel theme: "Dark" or "Light"
+Config.PanelAccent = "Blue" -- Accent colour: Blue, Purple, Pink, Red, Orange, Green, Graphite
 Config.MaxVisibleCommands = 250 -- safety cap for the command list
 
 -- ────────────────────────────────────────────────────────────────

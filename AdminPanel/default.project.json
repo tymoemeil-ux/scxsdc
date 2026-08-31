@@ -16,8 +16,8 @@
         "CommandCatalog": {
           "$path": "src/shared/CommandCatalog.lua"
         },
-        "Cascade": {
-          "$path": "src/shared/Cascade.lua"
+        "Obsidian": {
+          "$path": "src/shared/Obsidian.lua"
         }
       }
     },

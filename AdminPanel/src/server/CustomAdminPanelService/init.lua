@@ -117,6 +117,49 @@ function AdminPanelService._buildLiveData(_self)
 		data.mutations = list
 	end)
 
+	-- Traits (for Traits-typed args on spawn commands).
+	pcall(function()
+		local traits = require(ReplicatedStorage.Datas.Traits)
+		local list = {}
+		for key in pairs(traits) do
+			table.insert(list, tostring(key))
+		end
+		table.sort(list)
+		data.traits = list
+	end)
+
+	-- Lucky blocks.
+	pcall(function()
+		local blocks = require(ReplicatedStorage.Datas.LuckyBlocks)
+		local list = {}
+		for key in pairs(blocks) do
+			table.insert(list, tostring(key))
+		end
+		table.sort(list)
+		data.luckyblocks = list
+	end)
+
+	-- Event names (live instances under the EventController).
+	pcall(function()
+		local controllers = ReplicatedStorage:FindFirstChild("Controllers")
+		local eventController = controllers and controllers:FindFirstChild("EventController")
+		local events = eventController and eventController:FindFirstChild("Events")
+		if not events then
+			return
+		end
+		local list = {}
+		for _, ev in ipairs(events:GetChildren()) do
+			table.insert(list, ev.Name)
+		end
+		table.sort(list)
+		data.events = list
+	end)
+
+	-- Fixed enums that the game hard-codes (safe to ship as static lists).
+	data.merchantCurrency = { "elf", "brotinho" }
+	data.gradients = { "rainbow", "og", "yellowred", "zebra", "default", "festive", "radioactive" }
+	data.serverLuck = { "1", "2", "3", "4", "5" }
+
 	return data
 end
 

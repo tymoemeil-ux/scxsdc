@@ -1,9 +1,13 @@
 # Custom Admin Panel
 
 A self-contained admin panel for the Roblox place bundled in `admin.rbxm`, rendered
-with [**Cascade**](https://github.com/cascadeui/Cascade) — a macOS-Sequoia styled
-Luau UI library (MIT, vendored into the repo). It exposes **every** command found in
-the game's two command systems and opens on the **H** key.
+with a **fully custom UI built on [Obsidian](https://github.com/veraci-ty/obsidian)**
+— a small reactive UI library (MIT, Fusion/Vide style, vendored into the repo).
+Obsidian only ships reactivity + instance primitives, so the whole panel (window,
+category sidebar, search, command cards, dropdowns and animations) is hand-built here.
+It exposes **every** command found in the game's two command systems, groups them by
+**feature category**, prefers **dropdowns** over typing wherever the game exposes a
+fixed/live list, and opens on the **H** key.
 
 ```
 Press  H  →  panel toggles open / closed
@@ -16,11 +20,11 @@ Press  H  →  panel toggles open / closed
 | `src/server/CustomAdminPanelService/init.lua` | `ServerScriptService.Services.CustomAdminPanelService` | **Service** – authorises players (`AdminPanel` attribute), serves the catalog + live dropdown data, and **runs every command server-side**. Named `CustomAdminPanelService` (not `AdminPanelService`) so it never clashes with the base game's own `AdminPanelService`. |
 | `src/server/CustomAdminPanelService/CommandHandlers.lua` | *(child of the service)* | Hand-written re-implementation of every command (193 after de-dup), keyed by `system::name`. |
 | `src/server/CustomAdminPanelService/Helpers.lua` | *(child of the service)* | Shared utilities used by the handlers (player/animal resolution, notifications, safe requires…). |
-| `src/client/AdminPanelController.client.lua` | `StarterPlayer.StarterPlayerScripts.AdminPanelController` | **Controller / LocalScript** – builds the GUI with Cascade, binds the **H** key, and asks the server to run commands. Command cards are rendered **lazily** (only when a tab is first opened) so the panel opens instantly regardless of command count. |
+| `src/client/AdminPanelController.client.lua` | `StarterPlayer.StarterPlayerScripts.AdminPanelController` | **Controller / LocalScript** – builds the whole GUI on Obsidian primitives (window, category sidebar, search, command cards, typed dropdowns), binds the **H** key, and asks the server to run commands. Each category page is only shown when selected. |
 | `src/shared/AdminPanelConfig.lua` | `ReplicatedStorage.AdminPanelShared.AdminPanelConfig` | Whitelist + settings (toggle key, theme, title). |
 | `src/shared/AdminPanelRemotes.lua` | `ReplicatedStorage.AdminPanelShared.AdminPanelRemotes` | Creates the RemoteFunctions used to fetch live data and run commands (no dependency on the game's `Net`). |
 | `src/shared/CommandCatalog.lua` | `ReplicatedStorage.AdminPanelShared.CommandCatalog` | **Auto-generated** list of every command (name, system, args, aliases). |
-| `src/shared/Cascade.lua` | `ReplicatedStorage.AdminPanelShared.Cascade` | Vendored Cascade UI (v1.4.0, MIT) bundled from source into a single ModuleScript. |
+| `src/shared/Obsidian.lua` | `ReplicatedStorage.AdminPanelShared.Obsidian` | Vendored Obsidian (v1.0.0, MIT) reactive UI library, bundled from source into a single ModuleScript. |
 
 ## The command catalog
 
@@ -66,9 +70,19 @@ The server gates access two ways: it only tags whitelisted players with the
 `AdminPanel` attribute (so the panel never builds for non-admins), **and** it
 re-verifies `Config.IsAdmin(player)` on every `RunCommand` / `GetCatalog` request.
 
-The panel also has a **Quick Run** box on the Overview tab for typing any command
-directly (with `"quoted args"` support and a Conch/Cmdr/Auto system selector to
-disambiguate shared names).
+### Categories & dropdowns
+
+Commands are grouped by **feature category** (Brainroty, Lucky Blocki, Mutacje & Luck,
+Crafting, Eventy, Ekonomia, Ogłoszenia, Gracze, Serwer) picked by keyword rules on the
+command name — **not** by which backend (Conch/Cmdr) they came from. Pick a category in
+the left sidebar; the search box filters cards by name across the visible category.
+
+Wherever the game exposes a fixed or live list, the argument control is a **dropdown**
+instead of a text field, so you select instead of typing. The server sends the live
+lists with the catalog: online **players**, **animals**, **mutations**, **traits**,
+**lucky blocks** and **events** (plus static enums like booleans, merchant currency,
+gradients and server-luck levels). Anything without a known list falls back to a text
+field.
 
 ## Configuration
 
@@ -78,7 +92,8 @@ Edit `src/shared/AdminPanelConfig.lua`:
 Config.AdminIds = { 4085959919 }   -- game.CreatorId is added automatically
 Config.AdminNames = {}             -- optional: whitelist by username
 Config.ToggleKey = Enum.KeyCode.H  -- change the open/close key here
-Config.PanelTheme = "Dark"         -- Cascade theme: Dark or Light
+Config.PanelTheme = "Dark"         -- panel theme: Dark or Light
+Config.PanelAccent = "Blue"        -- accent: Blue, Purple, Pink, Red, Orange, Green, Graphite
 ```
 
 Authorised players are tagged with the `AdminPanel` attribute by the server; the
@@ -97,19 +112,21 @@ the files in manually, keep the tree shown in the table above.
 > The service auto-starts on `require`, and is also compatible with the game's own
 > `Loader.server.lua` (it exposes `:Load()` / `:Start()`).
 
-### Note on Cascade
+### Note on Obsidian
 
-Cascade is normally loaded in exploit environments (it parents its GUI to
-`gethui()`/`CoreGui`). Here it is **bundled from source into a single ModuleScript**
-and `require`d instead — no `HttpGet`, no executor needed. Its `ProtectUI` routine
-was patched during bundling so that, on a normal client, it parents the GUI to the
-`LocalPlayer`'s `PlayerGui` (where in-game UI belongs) instead of `CoreGui`, which a
-non-exploit `LocalScript` cannot write to. The library otherwise uses only standard
-Roblox APIs.
+[Obsidian](https://github.com/veraci-ty/obsidian) is a small reactive UI library
+(Fusion/Vide style): it provides reactivity (`source`/`derive`/`effect`/`spring`) and
+an instance-creation helper (`new "Frame" { … }`), but **no ready-made window / tab /
+dropdown components**. The panel therefore builds all of its chrome by hand on those
+primitives (see `AdminPanelController.client.lua`), which means full control over the
+look and no third-party window/blur effects to clean up when the panel hides — hiding
+is just `ScreenGui.Enabled = false`.
 
-The bundle is produced by inlining every module in Cascade's `src/` (48 files, no
-external package dependencies) behind a tiny `require` shim — the same approach the
-project's own `darklua` build uses. Theme (`Dark`/`Light`) and accent are set in
+Obsidian is **bundled from source into a single ModuleScript** and `require`d — no
+`HttpGet`, no executor needed. The bundle inlines its five source modules
+(`Reactive`, `Util`, `Spring`, `Instance`, `core`) behind a tiny `require` shim; it
+uses only standard Roblox APIs and has no external dependencies. The GUI is parented to
+the `LocalPlayer`'s `PlayerGui`. Theme (`Dark`/`Light`) and accent are set in
 `AdminPanelConfig` (`PanelTheme` / `PanelAccent`).
 
 ## Regenerating the catalog

@@ -2,34 +2,30 @@
 --[[
 	AdminPanelController
 	--------------------
-	Client-side controller for the custom Admin Panel — rendered with Cascade
-	(https://github.com/cascadeui/Cascade, MIT, vendored as a ModuleScript).
+	Client-side controller for the custom Admin Panel.
 
-	Why Cascade?
-		The previous WindUI build reshaped every element in a tab on each add
-		(O(n^2)), which stalled hard with ~200 commands. Cascade (a macOS-Sequoia
-		styled library) is much lighter, and — crucially — this controller only
-		builds a tab's command cards the first time that tab is opened
-		(lazy rendering), so opening the panel is instant no matter how many
-		commands exist.
+	This GUI is hand-built on **Obsidian** (https://github.com/veraci-ty/obsidian,
+	MIT, vendored as a ModuleScript) — a small reactive UI library (Fusion/Vide
+	style). Obsidian ships only reactivity + instance primitives, so the whole
+	panel (window, sidebar, category list, search, cards, dropdowns, animations)
+	is a custom component tree written here. That means:
 
-	What it does
-		* Builds one Cascade app + window whose visibility is toggled with **H**
-		  (configurable in AdminPanelConfig.ToggleKey).
-		* Groups commands into a sidebar section per system (Conch / Cmdr), then
-		  small alphabetical tabs. Each tab renders its cards lazily on first open.
-		* Every command becomes a titled row with a control per argument
-		  (text field, or a pop-up dropdown for players / animals / mutations /
-		  booleans) plus a Run button.
-		* A "Quick Run" page lets you type any command name + arguments directly.
-		* Running a command calls the server via the RunCommand RemoteFunction and
-		  reports the result as a Cascade notification.
+		* No 3rd-party window chrome, so no leftover blur / camera effects when the
+		  panel is hidden — hiding is just ScreenGui.Enabled = false.
+		* Commands are grouped by **category** (Brainroty, Eventy, Gracze, …),
+		  not by their backend (Conch / Cmdr).
+		* Arguments are chosen from **dropdowns** wherever the game exposes a fixed
+		  or live list (players, animals, mutations, traits, lucky blocks, events,
+		  booleans, gradients, …) so you pick instead of typing.
 
-	Cascade location (Rojo): ReplicatedStorage.AdminPanelShared.Cascade
+	Opens / closes on the **H** key (AdminPanelConfig.ToggleKey).
+
+	Obsidian location (Rojo): ReplicatedStorage.AdminPanelShared.Obsidian
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 
@@ -37,45 +33,458 @@ local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("AdminPanelShared")
 local Config = require(Shared:WaitForChild("AdminPanelConfig"))
 local Remotes = require(Shared:WaitForChild("AdminPanelRemotes"))
-local Cascade = require(Shared:WaitForChild("Cascade"))
+local ob = require(Shared:WaitForChild("Obsidian"))
 
 local catalogFn = Remotes.GetCatalogFunction()
 local runFn = Remotes.GetRunFunction()
 
--- ──────────────────────────────────────────────────────────────────
--- STATE
--- ──────────────────────────────────────────────────────────────────
-local Controller = {}
-Controller.app = nil
-Controller.window = nil
-Controller.built = false
-Controller.visible = false
-Controller.catalog = nil -- { commands, stats, live }
+local new = ob.new
+local source = ob.source
+local derive = ob.derive
+local spring = ob.spring
+local Children = ob.Children
 
--- ──────────────────────────────────────────────────────────────────
--- HELPERS
--- ──────────────────────────────────────────────────────────────────
-local function notify(message: string, kind: string?)
-	local icons = {
-		success = Cascade.Symbols.checkmark,
-		error = Cascade.Symbols.xmark,
-		warning = Cascade.Symbols.bell,
-		info = Cascade.Symbols.bell,
-	}
-	pcall(function()
-		Controller.app:Notification({
-			Title = "Admin Panel",
-			Subtitle = tostring(message),
-			App = "Admin",
-			AppIcon = Cascade.Symbols.hammer,
-			Icon = icons[kind or "info"],
-			Duration = 5,
-		})
-	end)
+-- ══════════════════════════════════════════════════════════════════
+-- THEME
+-- ══════════════════════════════════════════════════════════════════
+local ACCENTS = {
+	Blue = Color3.fromRGB(64, 140, 255),
+	Purple = Color3.fromRGB(151, 105, 255),
+	Pink = Color3.fromRGB(255, 96, 170),
+	Red = Color3.fromRGB(255, 82, 82),
+	Orange = Color3.fromRGB(255, 149, 64),
+	Green = Color3.fromRGB(64, 200, 128),
+	Graphite = Color3.fromRGB(140, 150, 165),
+}
+
+local DARK = {
+	bg = Color3.fromRGB(18, 20, 26),
+	panel = Color3.fromRGB(24, 27, 35),
+	panel2 = Color3.fromRGB(30, 34, 44),
+	card = Color3.fromRGB(34, 39, 51),
+	cardHover = Color3.fromRGB(41, 47, 61),
+	stroke = Color3.fromRGB(48, 54, 68),
+	text = Color3.fromRGB(238, 241, 247),
+	subtext = Color3.fromRGB(150, 158, 174),
+	field = Color3.fromRGB(15, 17, 22),
+}
+local LIGHT = {
+	bg = Color3.fromRGB(238, 240, 245),
+	panel = Color3.fromRGB(250, 251, 253),
+	panel2 = Color3.fromRGB(240, 242, 247),
+	card = Color3.fromRGB(255, 255, 255),
+	cardHover = Color3.fromRGB(244, 246, 250),
+	stroke = Color3.fromRGB(220, 224, 232),
+	text = Color3.fromRGB(24, 28, 36),
+	subtext = Color3.fromRGB(110, 118, 132),
+	field = Color3.fromRGB(236, 238, 243),
+}
+
+local T = Config.PanelTheme == "Light" and LIGHT or DARK
+local ACCENT = ACCENTS[Config.PanelAccent] or ACCENTS.Blue
+local FONT = Enum.Font.GothamMedium
+local FONT_BOLD = Enum.Font.GothamBold
+
+-- ══════════════════════════════════════════════════════════════════
+-- STATE
+-- ══════════════════════════════════════════════════════════════════
+local Controller = {}
+Controller.screen = nil
+Controller.visible = source(false)
+Controller.built = false
+Controller.catalog = nil
+
+local searchText = source("")
+local activeCategory = source(nil)
+
+-- ══════════════════════════════════════════════════════════════════
+-- SMALL HELPERS
+-- ══════════════════════════════════════════════════════════════════
+-- Flatten a mix of instances and (nested) arrays into a flat instance list.
+-- Obsidian only parents Instance entries directly under the Children key, so
+-- any array of children must be flattened before being handed over.
+local function kids(...)
+	local out = {}
+	local function add(v)
+		if typeof(v) == "Instance" then
+			table.insert(out, v)
+		elseif type(v) == "table" then
+			for _, c in ipairs(v) do
+				add(c)
+			end
+		end
+	end
+	for _, v in ipairs({ ... }) do
+		add(v)
+	end
+	return out
 end
 
--- Simple tokenizer supporting "quoted strings" for the Quick Run box.
-local function tokenize(raw: string): { string }
+local function corner(radius)
+	return new("UICorner")({ CornerRadius = UDim.new(0, radius or 8) })
+end
+
+local function stroke(color, thickness, transparency)
+	return new("UIStroke")({
+		Color = color or T.stroke,
+		Thickness = thickness or 1,
+		Transparency = transparency or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	})
+end
+
+local function padding(all, l, t, r, b)
+	return new("UIPadding")({
+		PaddingLeft = UDim.new(0, l or all),
+		PaddingTop = UDim.new(0, t or all),
+		PaddingRight = UDim.new(0, r or all),
+		PaddingBottom = UDim.new(0, b or all),
+	})
+end
+
+local function vlist(gap, align)
+	return new("UIListLayout")({
+		FillDirection = Enum.FillDirection.Vertical,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, gap or 8),
+		HorizontalAlignment = align or Enum.HorizontalAlignment.Left,
+	})
+end
+
+local function hlist(gap, align)
+	return new("UIListLayout")({
+		FillDirection = Enum.FillDirection.Horizontal,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, gap or 8),
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		HorizontalAlignment = align or Enum.HorizontalAlignment.Left,
+	})
+end
+
+-- ══════════════════════════════════════════════════════════════════
+-- CATEGORIES  (grouping by meaning, not by Conch/Cmdr)
+-- ══════════════════════════════════════════════════════════════════
+-- Ordered list of { name, icon, keywords }. First keyword match wins.
+local CATEGORIES = {
+	{ name = "Brainroty", icon = "🧠", keywords = { "brainrot", "potreveal", "spawninboat", "clearroad" } },
+	{ name = "Lucky Blocki", icon = "🎁", keywords = { "luckyblock" } },
+	{ name = "Mutacje & Luck", icon = "✨", keywords = { "luck", "spin", "mutation" } },
+	{ name = "Crafting", icon = "⚒️", keywords = { "craft", "recepie", "recipe", "fuse", "machine" } },
+	{
+		name = "Eventy",
+		icon = "🎉",
+		keywords = { "event", "poll", "taco", "soccer", "snap", "liveboard", "track", "music", "playsound", "rain" },
+	},
+	{
+		name = "Ekonomia",
+		icon = "💰",
+		keywords = { "money", "coin", "item", "shop", "flashsale", "merchant", "stock", "steal", "sale", "purchase" },
+	},
+	{ name = "Ogłoszenia", icon = "📢", keywords = { "announce", "countdown", "patchnote", "prompt" } },
+	{
+		name = "Gracze",
+		icon = "👥",
+		keywords = {
+			"kick",
+			"ban",
+			"freeze",
+			"morph",
+			"teleport",
+			"join",
+			"invite",
+			"wipe",
+			"resetdata",
+			"resetofflinedata",
+			"protection",
+			"jumpscare",
+			"locate",
+			"setname",
+			"speed",
+			"rebirth",
+			"player",
+			"timeban",
+		},
+	},
+	{
+		name = "Serwer",
+		icon = "🖥️",
+		keywords = {
+			"shutdown",
+			"restart",
+			"code",
+			"help",
+			"nuke",
+			"unlock",
+			"baseposition",
+			"privateserver",
+			"server",
+			"jobid",
+			"listallplayers",
+			"update",
+			"adminabuse",
+			"fflag",
+			"time",
+			"leaderboard",
+			"lb",
+			"base",
+			"reset",
+			"index",
+			"hitprotection",
+			"autoskip",
+		},
+	},
+}
+
+local function categoryOf(command)
+	local l = string.lower(command.name)
+	for _, cat in ipairs(CATEGORIES) do
+		for _, kw in ipairs(cat.keywords) do
+			if string.find(l, kw, 1, true) then
+				return cat.name
+			end
+		end
+	end
+	return "Inne"
+end
+
+-- ══════════════════════════════════════════════════════════════════
+-- ARG TYPE → DROPDOWN SOURCE
+-- ══════════════════════════════════════════════════════════════════
+-- Maps a command-argument type to a live-data key sent by the server, or to a
+-- static option list. Anything not listed falls back to a text field.
+local TYPE_TO_LIVE = {
+	player = "players",
+	players = "players",
+	Player = "players",
+	Brainrot = "animals",
+	animalName = "animals",
+	["Brainrot to Craft"] = "animals",
+	["Brainrot or Lucky Block"] = "animals",
+	Mutation = "mutations",
+	mutationName = "mutations",
+	Traits = "traits",
+	LuckyBlock = "luckyblocks",
+	Event = "events",
+	eventName = "events",
+	merchantCurrency = "merchantCurrency",
+	ServerLuck = "serverLuck",
+}
+
+local STATIC_OPTIONS = {
+	boolean = { "true", "false" },
+	-- Announce/gradient style used by several announce commands.
+	gradientName = { "rainbow", "og", "yellowred", "zebra", "default", "festive", "radioactive" },
+}
+
+-- ══════════════════════════════════════════════════════════════════
+-- WIDGET: hoverable button
+-- ══════════════════════════════════════════════════════════════════
+local function Button(props)
+	local hover = source(false)
+	local baseColor = props.color or ACCENT
+	local bg = spring(function()
+		return hover() and baseColor:Lerp(Color3.new(1, 1, 1), 0.12) or baseColor
+	end, 0.15)
+
+	return new("TextButton")({
+		Name = "Button",
+		AutoButtonColor = false,
+		BackgroundColor3 = bg,
+		Size = props.size or UDim2.new(0, 92, 0, 34),
+		Text = props.text or "Run",
+		Font = FONT_BOLD,
+		TextSize = 14,
+		TextColor3 = props.textColor or Color3.new(1, 1, 1),
+		LayoutOrder = props.layoutOrder or 0,
+		MouseEnter = function()
+			hover(true)
+		end,
+		MouseLeave = function()
+			hover(false)
+		end,
+		Activated = props.onClick,
+		[Children] = { corner(8) },
+	})
+end
+
+-- ══════════════════════════════════════════════════════════════════
+-- WIDGET: text field
+-- ══════════════════════════════════════════════════════════════════
+local function TextField(props)
+	return new("Frame")({
+		Name = "TextField",
+		BackgroundColor3 = T.field,
+		Size = props.size or UDim2.new(0, 190, 0, 32),
+		LayoutOrder = props.layoutOrder or 0,
+		[Children] = {
+			corner(7),
+			stroke(T.stroke, 1, 0.3),
+			padding(0, 10, 0, 10, 0),
+			new("TextBox")({
+				Name = "Input",
+				BackgroundTransparency = 1,
+				Size = UDim2.new(1, 0, 1, 0),
+				Font = FONT,
+				TextSize = 14,
+				TextColor3 = T.text,
+				PlaceholderText = props.placeholder or "",
+				PlaceholderColor3 = T.subtext,
+				Text = "",
+				ClearTextOnFocus = false,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				FocusLost = function(rbx)
+					if props.onChange then
+						props.onChange(rbx.Text)
+					end
+				end,
+			}),
+		},
+	})
+end
+
+-- ══════════════════════════════════════════════════════════════════
+-- WIDGET: dropdown (pick from a list)
+-- ══════════════════════════════════════════════════════════════════
+local function Dropdown(props)
+	local options = props.options or {}
+	local open = source(false)
+	local selected = source(props.placeholder or "Wybierz…")
+
+	local arrow = spring(function()
+		return open() and 180 or 0
+	end, 0.18)
+
+	-- Build option rows lazily-ish (list is already bounded by the game data).
+	local function optionRows()
+		local rows = {}
+		for i, opt in ipairs(options) do
+			local optHover = source(false)
+			table.insert(
+				rows,
+				new("TextButton")({
+					Name = "Option",
+					AutoButtonColor = false,
+					BackgroundColor3 = derive(function()
+						return optHover() and T.cardHover or T.panel2
+					end),
+					Size = UDim2.new(1, 0, 0, 28),
+					LayoutOrder = i,
+					Text = "  " .. tostring(opt),
+					Font = FONT,
+					TextSize = 13,
+					TextColor3 = T.text,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					MouseEnter = function()
+						optHover(true)
+					end,
+					MouseLeave = function()
+						optHover(false)
+					end,
+					Activated = function()
+						selected(tostring(opt))
+						open(false)
+						if props.onChange then
+							props.onChange(tostring(opt))
+						end
+					end,
+				})
+			)
+		end
+		return rows
+	end
+
+	local listHeight = math.min(#options, 6) * 28 + 4
+
+	return new("Frame")({
+		Name = "Dropdown",
+		BackgroundTransparency = 1,
+		Size = props.size or UDim2.new(0, 190, 0, 32),
+		LayoutOrder = props.layoutOrder or 0,
+		ZIndex = 2,
+		[Children] = {
+			-- Header button
+			new("TextButton")({
+				Name = "Header",
+				AutoButtonColor = false,
+				BackgroundColor3 = T.field,
+				Size = UDim2.new(1, 0, 0, 32),
+				Text = "",
+				[Children] = {
+					corner(7),
+					stroke(
+						derive(function()
+							return open() and ACCENT or T.stroke
+						end),
+						1,
+						derive(function()
+							return open() and 0 or 0.3
+						end)
+					),
+					padding(0, 10, 0, 8, 0),
+					new("TextLabel")({
+						Name = "Selected",
+						BackgroundTransparency = 1,
+						Size = UDim2.new(1, -22, 1, 0),
+						Font = FONT,
+						TextSize = 14,
+						TextColor3 = derive(function()
+							return selected() == (props.placeholder or "Wybierz…") and T.subtext or T.text
+						end),
+						Text = selected,
+						TextXAlignment = Enum.TextXAlignment.Left,
+						TextTruncate = Enum.TextTruncate.AtEnd,
+					}),
+					new("TextLabel")({
+						Name = "Arrow",
+						BackgroundTransparency = 1,
+						AnchorPoint = Vector2.new(1, 0.5),
+						Position = UDim2.new(1, 0, 0.5, 0),
+						Size = UDim2.new(0, 18, 0, 18),
+						Font = FONT_BOLD,
+						TextSize = 12,
+						TextColor3 = T.subtext,
+						Text = "▾",
+						Rotation = arrow,
+					}),
+				},
+				Activated = function()
+					open(not open())
+				end,
+			}),
+			-- Options popup
+			new("Frame")({
+				Name = "Popup",
+				BackgroundColor3 = T.panel2,
+				Position = UDim2.new(0, 0, 0, 36),
+				Size = UDim2.new(1, 0, 0, listHeight),
+				Visible = open,
+				ZIndex = 5,
+				ClipsDescendants = true,
+				[Children] = {
+					corner(7),
+					stroke(T.stroke, 1, 0),
+					padding(2),
+					new("ScrollingFrame")({
+						Name = "Scroll",
+						BackgroundTransparency = 1,
+						Size = UDim2.new(1, 0, 1, 0),
+						ScrollBarThickness = 3,
+						ScrollBarImageColor3 = ACCENT,
+						CanvasSize = UDim2.new(0, 0, 0, #options * 28),
+						ZIndex = 6,
+						[Children] = kids(vlist(0), optionRows()),
+					}),
+				},
+			}),
+		},
+	})
+end
+
+-- ══════════════════════════════════════════════════════════════════
+-- DISPATCH
+-- ══════════════════════════════════════════════════════════════════
+local function tokenize(raw)
 	local args = {}
 	local i, len = 1, #raw
 	while i <= len do
@@ -100,23 +509,64 @@ local function tokenize(raw: string): { string }
 	return args
 end
 
--- ──────────────────────────────────────────────────────────────────
--- DISPATCH (server-side, via the RunCommand RemoteFunction)
--- ──────────────────────────────────────────────────────────────────
--- Sends {system, name, args} to the server, which re-checks the whitelist and
--- runs the matching hand-written handler. Keyed on `command.system` + name so
--- names shared between Conch and Cmdr resolve to the correct handler.
-local function dispatch(command, args: { string })
-	local ok, response = pcall(function()
-		return runFn:InvokeServer({
-			system = command.system,
-			name = command.name,
-			args = args,
-		})
+-- Toasts are managed imperatively (Obsidian's reactive children only append,
+-- so a shrinking list would leave stale frames). We keep a reference to the
+-- container frame and create / destroy toast frames directly.
+local toastContainer = nil
+
+local function toast(message, ok)
+	if not toastContainer then
+		return
+	end
+	local frame = new("Frame")({
+		Name = "Toast",
+		BackgroundColor3 = T.panel2,
+		Size = UDim2.new(0, 300, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		LayoutOrder = -math.floor(os.clock() * 100),
+		[Children] = {
+			corner(10),
+			stroke(ok and ACCENTS.Green or ACCENTS.Red, 1.5, 0),
+			padding(12),
+			hlist(10),
+			new("TextLabel")({
+				BackgroundTransparency = 1,
+				Size = UDim2.new(0, 20, 0, 20),
+				Font = FONT_BOLD,
+				TextSize = 16,
+				Text = ok and "✓" or "✕",
+				TextColor3 = ok and ACCENTS.Green or ACCENTS.Red,
+				LayoutOrder = 0,
+			}),
+			new("TextLabel")({
+				BackgroundTransparency = 1,
+				Size = UDim2.new(1, -30, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				Font = FONT,
+				TextSize = 13,
+				Text = tostring(message),
+				TextColor3 = T.text,
+				TextWrapped = true,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				LayoutOrder = 1,
+			}),
+		},
+	})
+	frame.Parent = toastContainer
+	task.delay(4.5, function()
+		if frame and frame.Parent then
+			frame:Destroy()
+		end
+	end)
+end
+
+local function dispatch(command, args)
+	local okReq, response = pcall(function()
+		return runFn:InvokeServer({ system = command.system, name = command.name, args = args })
 	end)
 
 	local success, message
-	if not ok then
+	if not okReq then
 		success, message = false, "Request failed: " .. tostring(response)
 	elseif type(response) == "table" then
 		success = response.ok == true
@@ -125,363 +575,578 @@ local function dispatch(command, args: { string })
 		success, message = response ~= nil, tostring(response ~= nil and response or "Executed.")
 	end
 
-	notify(message, success and "success" or "error")
-	print(("[AdminPanelController] [%s] %s -> %s"):format(command.system, command.name, success and "OK" or message))
+	toast(message, success)
+	print(("[AdminPanel] [%s] %s -> %s"):format(command.system, command.name, success and "OK" or message))
 end
 
--- Which live-data list (if any) should feed a dropdown for a given arg type.
-local TYPE_TO_LIVE = {
-	player = "players",
-	players = "players",
-	Brainrot = "animals",
-	animalName = "animals",
-	Mutation = "mutations",
-	mutationName = "mutations",
-}
-
--- ──────────────────────────────────────────────────────────────────
--- COMMAND CARD (a titled row with a control per argument + Run button)
--- ──────────────────────────────────────────────────────────────────
-local function buildCommandCard(command, form)
+-- ══════════════════════════════════════════════════════════════════
+-- COMMAND CARD
+-- ══════════════════════════════════════════════════════════════════
+local function CommandCard(command, layoutOrder)
 	local live = (Controller.catalog and Controller.catalog.live) or {}
 
-	local desc = command.description ~= "" and command.description or "No description."
+	local desc = (command.description and command.description ~= "") and command.description or "Brak opisu."
 	if command.aliases and #command.aliases > 0 then
-		desc = desc .. "  •  aliases: " .. table.concat(command.aliases, ", ")
+		desc = desc .. "  •  aliasy: " .. table.concat(command.aliases, ", ")
 	end
 
-	local row = form:Row({ SearchIndex = command.name .. " " .. command.system })
-	row:Left():TitleStack({
-		Title = string.format("%s", command.name),
-		Subtitle = desc,
-	})
-
-	-- Live argument values, updated by each control's callback.
-	local values: { string } = {}
-	local right = row:Right()
+	local values = {}
+	local argWidgets = {}
 
 	for index, arg in ipairs(command.args or {}) do
 		values[index] = ""
+		local staticOpts = STATIC_OPTIONS[arg.type]
 		local liveKey = TYPE_TO_LIVE[arg.type]
 		local liveList = liveKey and live[liveKey]
+		local placeholder = string.format("%s%s", arg.name, arg.optional and " (opc.)" or "")
 
-		if arg.type == "boolean" then
-			local pop = right:PopUpButton({
-				Options = { "true", "false" },
-				ValueChanged = function(self, v)
-					values[index] = tostring(self.Options[v] or "")
-				end,
-			})
-			pop.__argLabel = arg.name
+		if staticOpts then
+			table.insert(
+				argWidgets,
+				Dropdown({
+					options = staticOpts,
+					placeholder = placeholder,
+					layoutOrder = index,
+					onChange = function(v)
+						values[index] = v
+					end,
+				})
+			)
 		elseif liveList and #liveList > 0 then
-			-- Snapshot the live list so a huge server roster stays selectable.
-			local options = {}
+			local opts = {}
 			for _, v in ipairs(liveList) do
-				table.insert(options, tostring(v))
+				table.insert(opts, tostring(v))
 			end
-			right:PopUpButton({
-				Options = options,
-				ValueChanged = function(self, v)
-					values[index] = tostring(self.Options[v] or "")
-				end,
-			})
+			table.insert(
+				argWidgets,
+				Dropdown({
+					options = opts,
+					placeholder = placeholder,
+					layoutOrder = index,
+					onChange = function(v)
+						values[index] = v
+					end,
+				})
+			)
 		else
-			right:TextField({
-				Placeholder = string.format("%s (%s)%s", arg.name, arg.type, arg.optional and " · optional" or ""),
-				ValueChanged = function(self, text)
-					values[index] = tostring(text or "")
-				end,
-			})
+			table.insert(
+				argWidgets,
+				TextField({
+					placeholder = string.format("%s (%s)", arg.name, arg.type),
+					layoutOrder = index,
+					onChange = function(text)
+						values[index] = text
+					end,
+				})
+			)
 		end
 	end
 
-	right:Button({
-		Label = "Run",
-		State = "Primary",
-		Pushed = function()
-			local args = {}
-			for i = 1, #(command.args or {}) do
-				table.insert(args, values[i] or "")
-			end
-			dispatch(command, args)
-		end,
+	-- Run button (always last).
+	table.insert(
+		argWidgets,
+		Button({
+			text = "▶ Run",
+			layoutOrder = 999,
+			onClick = function()
+				local args = {}
+				for i = 1, #(command.args or {}) do
+					table.insert(args, values[i] or "")
+				end
+				dispatch(command, args)
+			end,
+		})
+	)
+
+	return new("Frame")({
+		Name = "Card_" .. command.name,
+		BackgroundColor3 = T.card,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		LayoutOrder = layoutOrder,
+		[Children] = {
+			corner(10),
+			stroke(T.stroke, 1, 0.4),
+			padding(14),
+			vlist(10),
+			-- Title row
+			new("Frame")({
+				Name = "Head",
+				BackgroundTransparency = 1,
+				Size = UDim2.new(1, 0, 0, 40),
+				LayoutOrder = 0,
+				[Children] = {
+					vlist(2),
+					new("Frame")({
+						Name = "TitleRow",
+						BackgroundTransparency = 1,
+						Size = UDim2.new(1, 0, 0, 20),
+						LayoutOrder = 0,
+						[Children] = {
+							hlist(8),
+							new("TextLabel")({
+								Name = "Name",
+								BackgroundTransparency = 1,
+								AutomaticSize = Enum.AutomaticSize.X,
+								Size = UDim2.new(0, 0, 1, 0),
+								Font = FONT_BOLD,
+								TextSize = 16,
+								TextColor3 = T.text,
+								Text = command.name,
+								TextXAlignment = Enum.TextXAlignment.Left,
+								LayoutOrder = 0,
+							}),
+							new("Frame")({
+								Name = "Tag",
+								BackgroundColor3 = ACCENT,
+								AutomaticSize = Enum.AutomaticSize.X,
+								Size = UDim2.new(0, 0, 0, 18),
+								LayoutOrder = 1,
+								[Children] = {
+									corner(9),
+									padding(0, 8, 0, 8, 0),
+									new("TextLabel")({
+										BackgroundTransparency = 1,
+										AutomaticSize = Enum.AutomaticSize.X,
+										Size = UDim2.new(0, 0, 1, 0),
+										Font = FONT_BOLD,
+										TextSize = 11,
+										TextColor3 = Color3.new(1, 1, 1),
+										Text = command.system,
+									}),
+								},
+							}),
+						},
+					}),
+					new("TextLabel")({
+						Name = "Desc",
+						BackgroundTransparency = 1,
+						Size = UDim2.new(1, 0, 0, 16),
+						Font = FONT,
+						TextSize = 13,
+						TextColor3 = T.subtext,
+						Text = desc,
+						TextXAlignment = Enum.TextXAlignment.Left,
+						TextTruncate = Enum.TextTruncate.AtEnd,
+						LayoutOrder = 1,
+					}),
+				},
+			}),
+			-- Controls row (wraps)
+			new("Frame")({
+				Name = "Controls",
+				BackgroundTransparency = 1,
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				LayoutOrder = 1,
+				[Children] = kids(
+					new("UIListLayout")({
+						FillDirection = Enum.FillDirection.Horizontal,
+						SortOrder = Enum.SortOrder.LayoutOrder,
+						Padding = UDim.new(0, 8),
+						VerticalAlignment = Enum.VerticalAlignment.Center,
+						Wraps = true,
+					}),
+					argWidgets
+				),
+			}),
+		},
 	})
 end
 
--- ──────────────────────────────────────────────────────────────────
--- GROUPING
--- ──────────────────────────────────────────────────────────────────
--- Cards are built lazily per tab, but we still cap cards per tab so the first
--- open of a large tab stays snappy and the tab list stays browsable.
-local MAX_PER_TAB = 22
+-- ══════════════════════════════════════════════════════════════════
+-- CATEGORY PAGE (lazy content built on first view)
+-- ══════════════════════════════════════════════════════════════════
+local commandsByCategory = {}
 
--- Split every command into small, alphabetically-labelled tabs per system so no
--- single tab is heavy. Returns an ordered list of { name, icon, commands }.
-local function groupCommands(commands)
-	local bySystem = { Conch = {}, Cmdr = {} }
-	for _, c in ipairs(commands) do
-		local bucket = bySystem[c.system] or bySystem.Conch
-		table.insert(bucket, c)
+local function CategoryPage(catName)
+	local list = commandsByCategory[catName] or {}
+	local rows = {}
+	for i, command in ipairs(list) do
+		table.insert(rows, CommandCard(command, i))
 	end
 
-	local out = {}
-	local systemsOrder = {
-		{ key = "Cmdr", icon = Cascade.Symbols.command },
-		{ key = "Conch", icon = Cascade.Symbols.bolt },
-	}
-	for _, sys in ipairs(systemsOrder) do
-		local list = bySystem[sys.key]
-		table.sort(list, function(a, b)
-			return string.lower(a.name) < string.lower(b.name)
-		end)
-
-		local total = #list
-		if total == 0 then
-			continue
-		end
-
-		if total <= MAX_PER_TAB then
-			table.insert(out, { system = sys.key, name = sys.key, icon = sys.icon, commands = list })
-		else
-			local index = 1
-			while index <= total do
-				local chunk = {}
-				for i = index, math.min(index + MAX_PER_TAB - 1, total) do
-					table.insert(chunk, list[i])
-				end
-				local first = chunk[1].name:sub(1, 1):upper()
-				local last = chunk[#chunk].name:sub(1, 1):upper()
-				local label = first == last and string.format("%s %s", sys.key, first)
-					or string.format("%s %s–%s", sys.key, first, last)
-				table.insert(out, { system = sys.key, name = label, icon = sys.icon, commands = chunk })
-				index += MAX_PER_TAB
-			end
-		end
-	end
-	return out
+	return new("ScrollingFrame")({
+		Name = "Page_" .. catName,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 1, 0),
+		ScrollBarThickness = 5,
+		ScrollBarImageColor3 = ACCENT,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		Visible = derive(function()
+			return activeCategory() == catName
+		end),
+		[Children] = kids(padding(4, 4, 4, 12, 4), vlist(10), rows),
+	})
 end
 
--- ──────────────────────────────────────────────────────────────────
--- QUICK RUN (resolve the typed name against the catalog to pick a system)
--- ──────────────────────────────────────────────────────────────────
-local function findCommandByName(name: string, preferSystem: string?)
-	local commands = (Controller.catalog and Controller.catalog.commands) or {}
-	local lower = string.lower(name)
-	local fallback = nil
-	for _, cmd in ipairs(commands) do
-		local names = { string.lower(cmd.name) }
-		for _, alias in ipairs(cmd.aliases or {}) do
-			table.insert(names, string.lower(alias))
-		end
-		for _, candidate in ipairs(names) do
-			if candidate == lower then
-				if not preferSystem or cmd.system == preferSystem then
-					return cmd
-				end
-				fallback = fallback or cmd
+-- ══════════════════════════════════════════════════════════════════
+-- SIDEBAR ITEM
+-- ══════════════════════════════════════════════════════════════════
+local function SidebarItem(cat, count)
+	local hover = source(false)
+	local isActive = derive(function()
+		return activeCategory() == cat.name
+	end)
+
+	return new("TextButton")({
+		Name = "Cat_" .. cat.name,
+		AutoButtonColor = false,
+		BackgroundColor3 = derive(function()
+			if isActive() then
+				return ACCENT
 			end
-		end
-	end
-	return fallback
+			return hover() and T.cardHover or T.panel
+		end),
+		Size = UDim2.new(1, 0, 0, 40),
+		Text = "",
+		LayoutOrder = 0,
+		MouseEnter = function()
+			hover(true)
+		end,
+		MouseLeave = function()
+			hover(false)
+		end,
+		Activated = function()
+			activeCategory(cat.name)
+		end,
+		[Children] = {
+			corner(9),
+			padding(0, 12, 0, 10, 0),
+			hlist(10),
+			new("TextLabel")({
+				Name = "Icon",
+				BackgroundTransparency = 1,
+				Size = UDim2.new(0, 20, 1, 0),
+				Font = FONT,
+				TextSize = 16,
+				Text = cat.icon,
+				TextColor3 = T.text,
+				LayoutOrder = 0,
+			}),
+			new("TextLabel")({
+				Name = "Label",
+				BackgroundTransparency = 1,
+				AutomaticSize = Enum.AutomaticSize.X,
+				Size = UDim2.new(0, 0, 1, 0),
+				Font = FONT_BOLD,
+				TextSize = 14,
+				Text = cat.name,
+				TextColor3 = derive(function()
+					return isActive() and Color3.new(1, 1, 1) or T.text
+				end),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				LayoutOrder = 1,
+			}),
+			new("TextLabel")({
+				Name = "Count",
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, 0, 0.5, 0),
+				Size = UDim2.new(0, 34, 1, 0),
+				Font = FONT,
+				TextSize = 12,
+				Text = tostring(count),
+				TextColor3 = derive(function()
+					return isActive() and Color3.new(1, 1, 1) or T.subtext
+				end),
+				TextXAlignment = Enum.TextXAlignment.Right,
+				LayoutOrder = 2,
+			}),
+		},
+	})
 end
 
--- ──────────────────────────────────────────────────────────────────
--- PANEL CONSTRUCTION
--- ──────────────────────────────────────────────────────────────────
+-- ══════════════════════════════════════════════════════════════════
+-- BUILD PANEL
+-- ══════════════════════════════════════════════════════════════════
 local function buildPanel()
 	if Controller.built then
 		return
 	end
+	Controller.built = true
 
 	local commands = (Controller.catalog and Controller.catalog.commands) or {}
-	local stats = (Controller.catalog and Controller.catalog.stats) or { Total = #commands, Conch = 0, Cmdr = 0 }
+	local stats = (Controller.catalog and Controller.catalog.stats) or { Total = #commands }
 
-	local theme = Cascade.Themes[Config.PanelTheme] or Cascade.Themes.Dark
-	local accent = Cascade.Accents[Config.PanelAccent] or Cascade.Accents.Blue
-	local app = Cascade.New({
-		WindowPill = true,
-		Theme = theme,
-		Accent = accent,
-	})
-	Controller.app = app
-
-	local window = app:Window({
-		Title = Config.PanelTitle,
-		Subtitle = string.format(
-			"%d commands · Conch %d · Cmdr %d",
-			stats.Total or #commands,
-			stats.Conch or 0,
-			stats.Cmdr or 0
-		),
-		Size = UDim2.fromOffset(880, 560),
-		Searching = true,
-		Resizable = true,
-		Draggable = true,
-		-- H is the toggle; don't let the window's X button destroy the UI (that
-		-- would leave an empty ScreenGui for H to toggle). Minimize/zoom stay on.
-		CanExit = false,
-	})
-	Controller.window = window
-
-	-- ── Overview / Quick Run section ──
-	do
-		local section = window:Section({ Title = "Panel", Disclosure = false })
-		local tab = section:Tab({
-			Title = "Overview",
-			Icon = Cascade.Symbols.house,
-			Selected = true,
-		})
-
-		do
-			local ps = tab:PageSection({
-				Title = "Custom Admin Panel",
-				Subtitle = string.format(
-					"%d commands loaded — press %s to open or close this panel.",
-					stats.Total or #commands,
-					Config.ToggleKey.Name
-				),
-			})
-			local form = ps:Form()
-
-			local quickName = ""
-			local quickArgs = ""
-			local quickSystem = "Auto"
-
-			local r1 = form:Row({ SearchIndex = "quick run command" })
-			r1:Left():TitleStack({ Title = "Command", Subtitle = "Name of the command to run." })
-			r1:Right():TextField({
-				Placeholder = "e.g. announce",
-				ValueChanged = function(_, text)
-					quickName = tostring(text or "")
-				end,
-			})
-
-			local r2 = form:Row({ SearchIndex = "quick run arguments" })
-			r2:Left()
-				:TitleStack({ Title = "Arguments", Subtitle = 'Space-separated. Use "quotes" for text with spaces.' })
-			r2:Right():TextField({
-				Placeholder = 'e.g. "Hello world" true',
-				ValueChanged = function(_, text)
-					quickArgs = tostring(text or "")
-				end,
-			})
-
-			local r3 = form:Row({ SearchIndex = "quick run system" })
-			r3:Left():TitleStack({ Title = "System", Subtitle = "Which backend to prefer when a name exists in both." })
-			r3:Right():PopUpButton({
-				Options = { "Auto", "Conch", "Cmdr" },
-				Value = 1,
-				ValueChanged = function(self, v)
-					quickSystem = tostring(self.Options[v] or "Auto")
-				end,
-			})
-
-			local r4 = form:Row({ SearchIndex = "quick run execute" })
-			r4:Left():TitleStack({ Title = "Execute", Subtitle = "Run the command typed above." })
-			r4:Right():Button({
-				Label = "Execute",
-				State = "Primary",
-				Pushed = function()
-					if quickName == "" then
-						notify("Enter a command name first.", "warning")
-						return
-					end
-					local prefer = quickSystem ~= "Auto" and quickSystem or nil
-					local command = findCommandByName(quickName, prefer)
-					if not command then
-						notify("Unknown command: " .. quickName, "error")
-						return
-					end
-					dispatch(command, tokenize(quickArgs))
-				end,
-			})
-		end
+	-- Group commands into categories (respecting CATEGORIES order).
+	for _, cat in ipairs(CATEGORIES) do
+		commandsByCategory[cat.name] = {}
 	end
-
-	-- ── One sidebar section + tabs per command group (LAZY-rendered) ──
-	-- We create the tab shells up front (cheap) but only build a tab's command
-	-- cards the first time it is opened. This keeps opening the panel instant no
-	-- matter how many commands exist.
-	local groups = groupCommands(commands)
-
-	-- Group tabs by their sidebar section (one section per system).
-	local sections = {}
-	local sectionOrder = {}
-	for _, group in ipairs(groups) do
-		if not sections[group.system] then
-			local title = group.system == "Cmdr" and "Cmdr commands" or "Conch commands"
-			sections[group.system] = window:Section({ Title = title, Disclosure = true })
-			table.insert(sectionOrder, group.system)
-		end
+	commandsByCategory["Inne"] = {}
+	for _, command in ipairs(commands) do
+		local c = categoryOf(command)
+		commandsByCategory[c] = commandsByCategory[c] or {}
+		table.insert(commandsByCategory[c], command)
 	end
-
-	for _, group in ipairs(groups) do
-		local section = sections[group.system]
-		local tab = section:Tab({
-			Title = group.name,
-			Icon = group.icon,
-		})
-
-		local rendered = false
-		local function render()
-			if rendered then
-				return
-			end
-			rendered = true
-			local ps = tab:PageSection({
-				Title = group.name,
-				Subtitle = string.format("%d command%s", #group.commands, #group.commands == 1 and "" or "s"),
-			})
-			local form = ps:Form()
-			local built = 0
-			for _, command in ipairs(group.commands) do
-				local ok, err = pcall(buildCommandCard, command, form)
-				if not ok then
-					warn(("[AdminPanelController] Failed to build card %s: %s"):format(command.name, tostring(err)))
-				end
-				built += 1
-				if built % 8 == 0 then
-					task.wait()
-				end
-			end
-		end
-
-		-- Render when the tab becomes selected. Cascade fires Selected via the
-		-- sidebar button click; we also poll the property on a light connection.
-		tab.Structures.Body.MouseButton1Click:Connect(function()
-			task.defer(render)
+	for _, list in pairs(commandsByCategory) do
+		table.sort(list, function(a, b)
+			return string.lower(a.name) < string.lower(b.name)
 		end)
 	end
 
-	Controller.built = true
+	-- Ordered category list including "Inne" if used.
+	local orderedCats = {}
+	for _, cat in ipairs(CATEGORIES) do
+		if #commandsByCategory[cat.name] > 0 then
+			table.insert(orderedCats, cat)
+		end
+	end
+	if #commandsByCategory["Inne"] > 0 then
+		table.insert(orderedCats, { name = "Inne", icon = "📦" })
+	end
+
+	activeCategory(orderedCats[1] and orderedCats[1].name or nil)
+
+	-- Sidebar items + category pages.
+	local sidebarItems = {}
+	local pages = {}
+	for _, cat in ipairs(orderedCats) do
+		table.insert(sidebarItems, SidebarItem(cat, #commandsByCategory[cat.name]))
+		table.insert(pages, CategoryPage(cat.name))
+	end
+
+	-- Window scale/fade animation.
+	local uiScale = spring(function()
+		return Controller.visible() and 1 or 0.94
+	end, 0.22, 0.75)
+	local fade = spring(function()
+		return Controller.visible() and 0 or 1
+	end, 0.2)
+
+	local screen = new("ScreenGui")({
+		Name = "CustomAdminPanel",
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 999,
+		IgnoreGuiInset = true,
+		Enabled = Controller.visible,
+		[Children] = {
+			-- Main window (CanvasGroup so the whole thing can fade together)
+			new("CanvasGroup")({
+				Name = "Window",
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, 0, 0.5, 0),
+				Size = UDim2.new(0, 900, 0, 580),
+				BackgroundColor3 = T.bg,
+				GroupTransparency = fade,
+				[Children] = {
+					new("UIScale")({ Scale = uiScale }),
+					corner(16),
+					stroke(T.stroke, 1.5, 0),
+					-- Header (absolute layout: logo/title left, search + close right)
+					new("Frame")({
+						Name = "Header",
+						BackgroundColor3 = T.panel,
+						Size = UDim2.new(1, 0, 0, 58),
+						[Children] = {
+							corner(16),
+							-- square off the bottom corners
+							new("Frame")({
+								BackgroundColor3 = T.panel,
+								BorderSizePixel = 0,
+								Position = UDim2.new(0, 0, 1, -16),
+								Size = UDim2.new(1, 0, 0, 16),
+							}),
+							new("TextLabel")({
+								Name = "Logo",
+								BackgroundTransparency = 1,
+								Position = UDim2.new(0, 20, 0.5, 0),
+								AnchorPoint = Vector2.new(0, 0.5),
+								Size = UDim2.new(0, 30, 0, 30),
+								Font = FONT_BOLD,
+								TextSize = 24,
+								Text = "🛠️",
+							}),
+							new("TextLabel")({
+								Name = "Title",
+								BackgroundTransparency = 1,
+								Position = UDim2.new(0, 58, 0, 10),
+								Size = UDim2.new(0, 400, 0, 22),
+								Font = FONT_BOLD,
+								TextSize = 18,
+								Text = Config.PanelTitle,
+								TextColor3 = T.text,
+								TextXAlignment = Enum.TextXAlignment.Left,
+							}),
+							new("TextLabel")({
+								Name = "Sub",
+								BackgroundTransparency = 1,
+								Position = UDim2.new(0, 58, 0, 32),
+								Size = UDim2.new(0, 400, 0, 16),
+								Font = FONT,
+								TextSize = 12,
+								Text = string.format(
+									"%d komend • Conch %d • Cmdr %d",
+									stats.Total or #commands,
+									stats.Conch or 0,
+									stats.Cmdr or 0
+								),
+								TextColor3 = T.subtext,
+								TextXAlignment = Enum.TextXAlignment.Left,
+							}),
+							-- Search box (right)
+							new("Frame")({
+								Name = "SearchWrap",
+								BackgroundColor3 = T.field,
+								AnchorPoint = Vector2.new(1, 0.5),
+								Position = UDim2.new(1, -66, 0.5, 0),
+								Size = UDim2.new(0, 240, 0, 34),
+								[Children] = {
+									corner(8),
+									stroke(T.stroke, 1, 0.3),
+									new("TextLabel")({
+										BackgroundTransparency = 1,
+										Position = UDim2.new(0, 10, 0, 0),
+										Size = UDim2.new(0, 18, 1, 0),
+										Font = FONT,
+										TextSize = 14,
+										Text = "🔍",
+										TextColor3 = T.subtext,
+									}),
+									new("TextBox")({
+										Name = "Search",
+										BackgroundTransparency = 1,
+										Position = UDim2.new(0, 32, 0, 0),
+										Size = UDim2.new(1, -42, 1, 0),
+										Font = FONT,
+										TextSize = 14,
+										TextColor3 = T.text,
+										PlaceholderText = "Szukaj komendy…",
+										PlaceholderColor3 = T.subtext,
+										Text = "",
+										ClearTextOnFocus = false,
+										TextXAlignment = Enum.TextXAlignment.Left,
+									}),
+								},
+							}),
+							-- Close button (right)
+							new("TextButton")({
+								Name = "Close",
+								AnchorPoint = Vector2.new(1, 0.5),
+								Position = UDim2.new(1, -20, 0.5, 0),
+								Size = UDim2.new(0, 34, 0, 34),
+								BackgroundColor3 = T.card,
+								Text = "✕",
+								Font = FONT_BOLD,
+								TextSize = 16,
+								TextColor3 = T.subtext,
+								Activated = function()
+									Controller.visible(false)
+								end,
+								[Children] = { corner(8) },
+							}),
+						},
+					}),
+					-- Body: sidebar + content
+					new("Frame")({
+						Name = "Body",
+						BackgroundTransparency = 1,
+						Position = UDim2.new(0, 0, 0, 58),
+						Size = UDim2.new(1, 0, 1, -58),
+						[Children] = {
+							padding(14),
+							hlist(14),
+							-- Sidebar
+							new("Frame")({
+								Name = "Sidebar",
+								BackgroundColor3 = T.panel,
+								Size = UDim2.new(0, 210, 1, 0),
+								LayoutOrder = 0,
+								[Children] = {
+									corner(12),
+									padding(8),
+									new("ScrollingFrame")({
+										BackgroundTransparency = 1,
+										Size = UDim2.new(1, 0, 1, 0),
+										ScrollBarThickness = 4,
+										ScrollBarImageColor3 = ACCENT,
+										CanvasSize = UDim2.new(0, 0, 0, 0),
+										AutomaticCanvasSize = Enum.AutomaticSize.Y,
+										[Children] = kids(vlist(6), sidebarItems),
+									}),
+								},
+							}),
+							-- Content
+							new("Frame")({
+								Name = "Content",
+								BackgroundColor3 = T.panel,
+								Size = UDim2.new(1, -224, 1, 0),
+								LayoutOrder = 1,
+								[Children] = kids(corner(12), padding(10), pages),
+							}),
+						},
+					}),
+				},
+			}),
+			-- Toast overlay
+			new("Frame")({
+				Name = "Toasts",
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(1, 1),
+				Position = UDim2.new(1, -20, 1, -20),
+				Size = UDim2.new(0, 300, 1, -40),
+				[ob.Ref] = function(inst)
+					toastContainer = inst
+				end,
+				[Children] = {
+					new("UIListLayout")({
+						FillDirection = Enum.FillDirection.Vertical,
+						SortOrder = Enum.SortOrder.LayoutOrder,
+						Padding = UDim.new(0, 8),
+						HorizontalAlignment = Enum.HorizontalAlignment.Right,
+						VerticalAlignment = Enum.VerticalAlignment.Bottom,
+					}),
+				},
+			}),
+		},
+	})
+
+	-- Wire the search box + live filtering after the tree exists.
+	local searchBox = screen:FindFirstChild("Search", true)
+	if searchBox then
+		searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+			searchText(searchBox.Text)
+		end)
+	end
+
+	Controller.screen = screen
+	ob.mount(function()
+		return screen
+	end, player:WaitForChild("PlayerGui"))
 end
 
--- ──────────────────────────────────────────────────────────────────
--- VISIBILITY (H toggle)
--- ──────────────────────────────────────────────────────────────────
-local function setVisible(visible: boolean)
-	Controller.visible = visible
-	local app = Controller.app
-	if not app then
+-- Filtering: hide cards that don't match the search, and auto-switch the page.
+-- (Runs as a plain connection; cards expose their command name via Name.)
+local function applySearchFilter()
+	local q = string.lower(searchText())
+	if not Controller.screen then
 		return
 	end
-	pcall(function()
-		-- The Cascade app wraps its ScreenGui; toggling Enabled shows/hides all.
-		app.Enabled = visible
-	end)
-end
-
-local function togglePanel()
-	if not Controller.built then
+	local content = Controller.screen:FindFirstChild("Content", true)
+	if not content then
 		return
 	end
-	setVisible(not Controller.visible)
+	for _, page in ipairs(content:GetChildren()) do
+		if page:IsA("ScrollingFrame") then
+			local anyVisible = false
+			for _, card in ipairs(page:GetChildren()) do
+				if card:IsA("Frame") and card.Name:sub(1, 5) == "Card_" then
+					local name = string.lower(card.Name:sub(6))
+					local match = q == "" or string.find(name, q, 1, true) ~= nil
+					card.Visible = match
+					anyVisible = anyVisible or match
+				end
+			end
+		end
+	end
 end
 
--- ──────────────────────────────────────────────────────────────────
--- CATALOG
--- ──────────────────────────────────────────────────────────────────
-local function ensureCatalog(): boolean
+-- ══════════════════════════════════════════════════════════════════
+-- CATALOG + BOOT
+-- ══════════════════════════════════════════════════════════════════
+local function ensureCatalog()
 	if Controller.catalog then
 		return true
 	end
@@ -495,19 +1160,12 @@ local function ensureCatalog(): boolean
 	return false
 end
 
--- ──────────────────────────────────────────────────────────────────
--- BOOT
--- ──────────────────────────────────────────────────────────────────
-local function waitForAdmin(): boolean
-	if player:GetAttribute("AdminPanel") == true then
-		return true
-	end
-	if Config.IsAdmin(player) then
+local function waitForAdmin()
+	if player:GetAttribute("AdminPanel") == true or Config.IsAdmin(player) then
 		return true
 	end
 	local granted = false
-	local conn
-	conn = player:GetAttributeChangedSignal("AdminPanel"):Connect(function()
+	local conn = player:GetAttributeChangedSignal("AdminPanel"):Connect(function()
 		if player:GetAttribute("AdminPanel") == true then
 			granted = true
 		end
@@ -520,35 +1178,37 @@ local function waitForAdmin(): boolean
 			granted = true
 		end
 	end
-	if conn then
-		conn:Disconnect()
-	end
+	conn:Disconnect()
 	return granted
 end
-
-local UserInputService = game:GetService("UserInputService")
 
 task.spawn(function()
 	if not waitForAdmin() then
 		return
 	end
 	if not ensureCatalog() then
-		warn("[AdminPanelController] Could not load command catalog.")
+		warn("[AdminPanel] Could not load command catalog.")
 		return
 	end
 	buildPanel()
 
-	-- Start hidden; H toggles.
-	setVisible(false)
+	-- Search filter: react to typing.
+	ob.root(function()
+		ob.effect(function()
+			searchText()
+			applySearchFilter()
+		end)
+		return nil
+	end)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then
 			return
 		end
 		if input.KeyCode == Config.ToggleKey then
-			togglePanel()
+			Controller.visible(not Controller.visible())
 		end
 	end)
 
-	print("[AdminPanelController] Ready — press " .. Config.ToggleKey.Name .. " to open the panel.")
+	print("[AdminPanel] Ready — press " .. Config.ToggleKey.Name .. " to open the panel.")
 end)
