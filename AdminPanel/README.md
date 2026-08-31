@@ -13,9 +13,9 @@ Press  H  →  panel toggles open / closed
 
 | File | Where it goes (Rojo) | Role |
 | --- | --- | --- |
-| `src/server/AdminPanelService/init.lua` | `ServerScriptService.Services.AdminPanelService` | **Service** – authorises players (`AdminPanel` attribute), serves the catalog + live dropdown data, and **runs every command server-side**. |
-| `src/server/AdminPanelService/CommandHandlers.lua` | *(child of the service)* | Hand-written re-implementation of all 196 commands, keyed by `system::name`. |
-| `src/server/AdminPanelService/Helpers.lua` | *(child of the service)* | Shared utilities used by the handlers (player/animal resolution, notifications, safe requires…). |
+| `src/server/CustomAdminPanelService/init.lua` | `ServerScriptService.Services.CustomAdminPanelService` | **Service** – authorises players (`AdminPanel` attribute), serves the catalog + live dropdown data, and **runs every command server-side**. Named `CustomAdminPanelService` (not `AdminPanelService`) so it never clashes with the base game's own `AdminPanelService`. |
+| `src/server/CustomAdminPanelService/CommandHandlers.lua` | *(child of the service)* | Hand-written re-implementation of every command (193 after de-dup), keyed by `system::name`. |
+| `src/server/CustomAdminPanelService/Helpers.lua` | *(child of the service)* | Shared utilities used by the handlers (player/animal resolution, notifications, safe requires…). |
 | `src/client/AdminPanelController.client.lua` | `StarterPlayer.StarterPlayerScripts.AdminPanelController` | **Controller / LocalScript** – builds the GUI with WindUI, binds the **H** key, and asks the server to run commands. |
 | `src/shared/AdminPanelConfig.lua` | `ReplicatedStorage.AdminPanelShared.AdminPanelConfig` | Whitelist + settings (toggle key, theme, title). |
 | `src/shared/AdminPanelRemotes.lua` | `ReplicatedStorage.AdminPanelShared.AdminPanelRemotes` | Creates the RemoteFunctions used to fetch live data and run commands (no dependency on the game's `Net`). |

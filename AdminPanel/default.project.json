@@ -26,8 +26,8 @@
       "$className": "ServerScriptService",
       "Services": {
         "$className": "Folder",
-        "AdminPanelService": {
-          "$path": "src/server/AdminPanelService"
+        "CustomAdminPanelService": {
+          "$path": "src/server/CustomAdminPanelService"
         }
       }
     },

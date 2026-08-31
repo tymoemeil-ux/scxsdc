@@ -216,39 +216,52 @@ end
 -- ──────────────────────────────────────────────────────────────────
 -- GROUPING
 -- ──────────────────────────────────────────────────────────────────
+-- Max command cards per tab. Keeping this small is what makes the panel fast:
+-- WindUI reshapes every element already in a tab each time a new one is added
+-- (O(n²) per tab), so a handful of tabs with ~18 cards each stays snappy while
+-- one giant tab with 60+ cards would stall the build and drop most commands.
+local MAX_PER_TAB = 18
+
+-- Split every command into small, alphabetically-labelled tabs per system so no
+-- single tab is heavy. Returns an ordered list of { name, icon, commands }.
 local function groupCommands(commands)
-	local groups = {
-		{
-			name = "Cmdr",
-			match = function(c)
-				return c.system == "Cmdr"
-			end,
-		},
-		{
-			name = "Conch A–M",
-			match = function(c)
-				return c.system == "Conch" and string.lower(c.name:sub(1, 1)) <= "m"
-			end,
-		},
-		{
-			name = "Conch N–Z",
-			match = function(c)
-				return c.system == "Conch" and string.lower(c.name:sub(1, 1)) > "m"
-			end,
-		},
-	}
+	local bySystem = { Conch = {}, Cmdr = {} }
+	for _, c in ipairs(commands) do
+		local bucket = bySystem[c.system] or bySystem.Conch
+		table.insert(bucket, c)
+	end
+
 	local out = {}
-	for _, g in ipairs(groups) do
-		local list = {}
-		for _, c in ipairs(commands) do
-			if g.match(c) then
-				table.insert(list, c)
-			end
-		end
+	local systemsOrder = { { key = "Cmdr", icon = "terminal" }, { key = "Conch", icon = "zap" } }
+	for _, sys in ipairs(systemsOrder) do
+		local list = bySystem[sys.key]
 		table.sort(list, function(a, b)
 			return string.lower(a.name) < string.lower(b.name)
 		end)
-		table.insert(out, { name = g.name, commands = list })
+
+		local total = #list
+		if total == 0 then
+			continue
+		end
+
+		-- One tab if the whole system fits; otherwise chunk into ranges.
+		if total <= MAX_PER_TAB then
+			table.insert(out, { name = sys.key, icon = sys.icon, commands = list })
+		else
+			local index = 1
+			while index <= total do
+				local chunk = {}
+				for i = index, math.min(index + MAX_PER_TAB - 1, total) do
+					table.insert(chunk, list[i])
+				end
+				local first = chunk[1].name:sub(1, 1):upper()
+				local last = chunk[#chunk].name:sub(1, 1):upper()
+				local label = first == last and string.format("%s %s", sys.key, first)
+					or string.format("%s %s–%s", sys.key, first, last)
+				table.insert(out, { name = label, icon = sys.icon, commands = chunk })
+				index += MAX_PER_TAB
+			end
+		end
 	end
 	return out
 end
@@ -390,17 +403,31 @@ local function buildPanel()
 	})
 
 	-- ── One sidebar section + tab per command group ──
-	for _, group in ipairs(groupCommands(commands)) do
+	-- Each group is small (see MAX_PER_TAB) and we yield between cards so the
+	-- build never trips Roblox's script-execution budget and every command is
+	-- rendered (a single huge tab used to stall and drop most commands).
+	local groups = groupCommands(commands)
+	local built = 0
+	for _, group in ipairs(groups) do
 		local sidebar = Window:Section({ Title = group.name })
 		local tab = sidebar:Tab({
 			Title = group.name,
-			Icon = group.name == "Cmdr" and "terminal" or "zap",
+			Icon = group.icon or "zap",
 		})
 		if #group.commands == 0 then
 			tab:Paragraph({ Title = "Empty", Desc = "No commands in this group." })
 		else
 			for _, command in ipairs(group.commands) do
-				buildCommandCard(command, tab)
+				-- A single failing card must never abort the rest of the panel.
+				local ok, err = pcall(buildCommandCard, command, tab)
+				if not ok then
+					warn(("[AdminPanelController] Failed to build card %s: %s"):format(command.name, tostring(err)))
+				end
+				built += 1
+				-- Yield every few cards to keep the frame responsive during build.
+				if built % 6 == 0 then
+					task.wait()
+				end
 			end
 		end
 	end

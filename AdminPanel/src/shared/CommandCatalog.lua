@@ -515,6 +515,15 @@ Catalog.Commands = {
 		},
 	},
 	{
+		name = "globaladdspins",
+		system = "Conch",
+		description = "",
+		aliases = {},
+		args = {
+			{ name = "Amount", type = "number", optional = false, description = "" },
+		},
+	},
+	{
 		name = "globalannounce",
 		system = "Conch",
 		description = "",
@@ -698,6 +707,16 @@ Catalog.Commands = {
 		aliases = {},
 		args = {
 			{ name = "Amount", type = "number", optional = false, description = "" },
+		},
+	},
+	{
+		name = "nukebase",
+		system = "Conch",
+		description = "",
+		aliases = {},
+		args = {
+			{ name = "player", type = "string", optional = false, description = "" },
+			{ name = "action", type = "string", optional = true, description = "" },
 		},
 	},
 	{
@@ -2330,9 +2349,9 @@ Catalog.Commands = {
 
 -- Quick category grouping by first letter / system for the UI
 Catalog.Stats = {
-	Conch = 141,
+	Conch = 143,
 	Cmdr = 50,
-	Total = 191,
+	Total = 193,
 }
 
 return Catalog

@@ -89,12 +89,15 @@ def collect():
     return conch, cmdr
 
 def emit_lua(conch, cmdr):
-    # Dedupe by (lowercased name, system) — some folders contain case-variant
-    # duplicates (e.g. ResetData.lua + resetdata.lua). Keep the first, richest one.
+    # Dedupe by (EXACT name, system). Case matters: NukeBase and nukebase (and
+    # GlobalAddSpins vs globaladdspins) are genuinely different commands with
+    # different arguments/logic, so they must both survive and both show in the
+    # panel. Only true duplicates (same file copied under two casings that parse
+    # to the identical name) collapse here.
     seen = {}
     deduped = []
     for c in conch + cmdr:
-        key = (c["name"].lower(), c["system"])
+        key = (c["name"], c["system"])
         if key in seen:
             # prefer the entry that actually has args / description
             prev = seen[key]

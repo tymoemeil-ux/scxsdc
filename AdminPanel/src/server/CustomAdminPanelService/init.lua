@@ -1,8 +1,16 @@
 --!nonstrict
 --[[
-	AdminPanelService
-	=================
+	CustomAdminPanelService
+	=======================
 	Server-side brain of the custom Admin Panel.
+
+	NOTE ON NAMING
+	--------------
+	This module is deliberately called `CustomAdminPanelService`, NOT
+	`AdminPanelService`, because the base game already ships a service named
+	`ServerScriptService.Services.AdminPanelService` (its jail / morph / rocket /
+	balloon commands). Reusing that name would overwrite the game's own service,
+	so the custom panel lives under its own name to coexist safely.
 
 	Execution model — the server runs EVERY command itself
 	------------------------------------------------------
@@ -24,11 +32,11 @@
 	Loading
 	-------
 	Follows the repo's Service convention (see Loader.server.lua):
-		local svc = require(ServerScriptService.Services.AdminPanelService)
+		local svc = require(ServerScriptService.Services.CustomAdminPanelService)
 		-- Loader will call :Load() then :Start() automatically.
 	It also self-starts if required standalone.
 
-	Rojo location: ServerScriptService.Services.AdminPanelService (init.lua)
+	Rojo location: ServerScriptService.Services.CustomAdminPanelService (init.lua)
 ]]
 
 local Players = game:GetService("Players")

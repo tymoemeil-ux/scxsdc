@@ -213,11 +213,19 @@ reg("Conch", "globaladdspins", function(ctx, a)
 	if amount <= 0 then
 		return "Amount must be positive"
 	end
+	amount = math.clamp(amount, 1, 10000)
+	local count = 0
 	for _, p in ipairs(Players:GetPlayers()) do
-		increaseChannel(p, "CyberSpinWheel.Spins", amount)
+		if increaseChannel(p, "DivineSpinWheel.Spins", amount) then
+			notifyPlayer(
+				p,
+				string.format("🎰 Vous avez reçu <b>%d spin%s</b> par l'admin !", amount, amount > 1 and "s" or "")
+			)
+			count += 1
+		end
 	end
-	publish("GlobalAddSpins_v1", { amount = amount })
-	return ("✅ Added %d spins to everyone (global)"):format(amount)
+	publish("GlobalAddDivineSpins_v1", { amount = amount })
+	return ("✅ Added %d Divine spins to %d player(s) (global)"):format(amount, count)
 end)
 
 reg("Conch", "globaladdcyberspin", function(ctx, a)

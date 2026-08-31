@@ -27,7 +27,7 @@
 	unavailable (e.g. Studio). This mirrors how most of the source commands were
 	written (local effect first, publish second).
 
-	Rojo location: ServerScriptService.Services.AdminPanelService (child module)
+	Rojo location: ServerScriptService.Services.CustomAdminPanelService (child module)
 ]]
 
 local Players = game:GetService("Players")
