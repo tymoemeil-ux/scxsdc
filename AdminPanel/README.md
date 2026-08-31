@@ -1,9 +1,9 @@
 # Custom Admin Panel
 
 A self-contained admin panel for the Roblox place bundled in `admin.rbxm`, rendered
-with [**WindUI**](https://github.com/Footagesus/WindUI) (MIT, vendored into the repo).
-It exposes **every** command found in the game's two command systems and opens on the
-**H** key.
+with [**Cascade**](https://github.com/cascadeui/Cascade) — a macOS-Sequoia styled
+Luau UI library (MIT, vendored into the repo). It exposes **every** command found in
+the game's two command systems and opens on the **H** key.
 
 ```
 Press  H  →  panel toggles open / closed
@@ -16,11 +16,11 @@ Press  H  →  panel toggles open / closed
 | `src/server/CustomAdminPanelService/init.lua` | `ServerScriptService.Services.CustomAdminPanelService` | **Service** – authorises players (`AdminPanel` attribute), serves the catalog + live dropdown data, and **runs every command server-side**. Named `CustomAdminPanelService` (not `AdminPanelService`) so it never clashes with the base game's own `AdminPanelService`. |
 | `src/server/CustomAdminPanelService/CommandHandlers.lua` | *(child of the service)* | Hand-written re-implementation of every command (193 after de-dup), keyed by `system::name`. |
 | `src/server/CustomAdminPanelService/Helpers.lua` | *(child of the service)* | Shared utilities used by the handlers (player/animal resolution, notifications, safe requires…). |
-| `src/client/AdminPanelController.client.lua` | `StarterPlayer.StarterPlayerScripts.AdminPanelController` | **Controller / LocalScript** – builds the GUI with WindUI, binds the **H** key, and asks the server to run commands. |
+| `src/client/AdminPanelController.client.lua` | `StarterPlayer.StarterPlayerScripts.AdminPanelController` | **Controller / LocalScript** – builds the GUI with Cascade, binds the **H** key, and asks the server to run commands. Command cards are rendered **lazily** (only when a tab is first opened) so the panel opens instantly regardless of command count. |
 | `src/shared/AdminPanelConfig.lua` | `ReplicatedStorage.AdminPanelShared.AdminPanelConfig` | Whitelist + settings (toggle key, theme, title). |
 | `src/shared/AdminPanelRemotes.lua` | `ReplicatedStorage.AdminPanelShared.AdminPanelRemotes` | Creates the RemoteFunctions used to fetch live data and run commands (no dependency on the game's `Net`). |
 | `src/shared/CommandCatalog.lua` | `ReplicatedStorage.AdminPanelShared.CommandCatalog` | **Auto-generated** list of every command (name, system, args, aliases). |
-| `src/shared/WindUI.lua` | `ReplicatedStorage.AdminPanelShared.WindUI` | Vendored WindUI bundle (v1.6.66, MIT) saved as a ModuleScript. |
+| `src/shared/Cascade.lua` | `ReplicatedStorage.AdminPanelShared.Cascade` | Vendored Cascade UI (v1.4.0, MIT) bundled from source into a single ModuleScript. |
 
 ## The command catalog
 
@@ -78,7 +78,7 @@ Edit `src/shared/AdminPanelConfig.lua`:
 Config.AdminIds = { 4085959919 }   -- game.CreatorId is added automatically
 Config.AdminNames = {}             -- optional: whitelist by username
 Config.ToggleKey = Enum.KeyCode.H  -- change the open/close key here
-Config.PanelTheme = "Dark"         -- WindUI theme: Dark, Light, Rose, Plant, Indigo…
+Config.PanelTheme = "Dark"         -- Cascade theme: Dark or Light
 ```
 
 Authorised players are tagged with the `AdminPanel` attribute by the server; the
@@ -97,15 +97,20 @@ the files in manually, keep the tree shown in the table above.
 > The service auto-starts on `require`, and is also compatible with the game's own
 > `Loader.server.lua` (it exposes `:Load()` / `:Start()`).
 
-### Note on WindUI
+### Note on Cascade
 
-WindUI is normally loaded in exploit environments via
-`loadstring(game:HttpGet(...))`. Here it is **vendored as a ModuleScript** and
-`require`d instead — no `HttpGet`, no executor needed. WindUI already ships safe
-fallbacks for every executor global it touches: it parents the GUI to `PlayerGui`
-when `gethui` is absent, and guards `writefile`/`getcustomasset`/etc. behind
-existence checks. The only feature that silently no-ops on a normal client is
-config-to-disk saving (`writefile`), which the admin panel does not use.
+Cascade is normally loaded in exploit environments (it parents its GUI to
+`gethui()`/`CoreGui`). Here it is **bundled from source into a single ModuleScript**
+and `require`d instead — no `HttpGet`, no executor needed. Its `ProtectUI` routine
+was patched during bundling so that, on a normal client, it parents the GUI to the
+`LocalPlayer`'s `PlayerGui` (where in-game UI belongs) instead of `CoreGui`, which a
+non-exploit `LocalScript` cannot write to. The library otherwise uses only standard
+Roblox APIs.
+
+The bundle is produced by inlining every module in Cascade's `src/` (48 files, no
+external package dependencies) behind a tiny `require` shim — the same approach the
+project's own `darklua` build uses. Theme (`Dark`/`Light`) and accent are set in
+`AdminPanelConfig` (`PanelTheme` / `PanelAccent`).
 
 ## Regenerating the catalog
 

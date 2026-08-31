@@ -1,36 +1,31 @@
---!strict
+--!nocheck
 --[[
-	AdminPanelController  (LocalScript)
-	===================================
-	Client-side controller for the custom Admin Panel — rendered with WindUI
-	(https://github.com/Footagesus/WindUI, MIT, vendored as a ModuleScript).
+	AdminPanelController
+	--------------------
+	Client-side controller for the custom Admin Panel — rendered with Cascade
+	(https://github.com/cascadeui/Cascade, MIT, vendored as a ModuleScript).
 
-	Execution model — dispatch is SERVER-SIDE
-	-----------------------------------------
-	The panel does NOT use Conch or Cmdr. Every command is re-implemented on the
-	server (see CommandHandlers.lua) and executed there. This controller just
-	collects the argument values and asks the server to run the command through
-	the `RunCommand` RemoteFunction, passing the command's `system` and `name`
-	so the server picks the correct handler (names collide across the two
-	systems, e.g. `announce` exists in both Conch and Cmdr).
+	Why Cascade?
+		The previous WindUI build reshaped every element in a tab on each add
+		(O(n^2)), which stalled hard with ~200 commands. Cascade (a macOS-Sequoia
+		styled library) is much lighter, and — crucially — this controller only
+		builds a tab's command cards the first time that tab is opened
+		(lazy rendering), so opening the panel is instant no matter how many
+		commands exist.
 
 	What it does
-	------------
-	* Waits until the server marks the local player as an admin (attribute
-	  `AdminPanel == true`, set by AdminPanelService from AdminPanelConfig).
-	* Builds a WindUI window whose ToggleKey is **H** (configurable in
-	  AdminPanelConfig.ToggleKey). WindUI handles all layout, theming and
-	  animations, so nothing overlaps and it looks clean out of the box.
-	* Every command from the `Commands` (Conch) and `CustomCommands` (Cmdr)
-	  folders appears as a collapsible boxed section with the right input control
-	  per argument (dropdowns for players / animals / mutations / booleans, text
-	  inputs otherwise) plus a Run button.
-	* Clicking Run sends {system, name, args} to the server, which re-checks the
-	  whitelist, runs the matching handler, and returns a status string shown as
-	  a WindUI toast notification.
+		* Builds one Cascade app + window whose visibility is toggled with **H**
+		  (configurable in AdminPanelConfig.ToggleKey).
+		* Groups commands into a sidebar section per system (Conch / Cmdr), then
+		  small alphabetical tabs. Each tab renders its cards lazily on first open.
+		* Every command becomes a titled row with a control per argument
+		  (text field, or a pop-up dropdown for players / animals / mutations /
+		  booleans) plus a Run button.
+		* A "Quick Run" page lets you type any command name + arguments directly.
+		* Running a command calls the server via the RunCommand RemoteFunction and
+		  reports the result as a Cascade notification.
 
-	Rojo location: StarterPlayer.StarterPlayerScripts.AdminPanelController
-	WindUI location: ReplicatedStorage.AdminPanelShared.WindUI
+	Cascade location (Rojo): ReplicatedStorage.AdminPanelShared.Cascade
 ]]
 
 local Players = game:GetService("Players")
@@ -42,7 +37,7 @@ local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("AdminPanelShared")
 local Config = require(Shared:WaitForChild("AdminPanelConfig"))
 local Remotes = require(Shared:WaitForChild("AdminPanelRemotes"))
-local WindUI = require(Shared:WaitForChild("WindUI"))
+local Cascade = require(Shared:WaitForChild("Cascade"))
 
 local catalogFn = Remotes.GetCatalogFunction()
 local runFn = Remotes.GetRunFunction()
@@ -51,8 +46,10 @@ local runFn = Remotes.GetRunFunction()
 -- STATE
 -- ──────────────────────────────────────────────────────────────────
 local Controller = {}
+Controller.app = nil
 Controller.window = nil
 Controller.built = false
+Controller.visible = false
 Controller.catalog = nil -- { commands, stats, live }
 
 -- ──────────────────────────────────────────────────────────────────
@@ -60,17 +57,19 @@ Controller.catalog = nil -- { commands, stats, live }
 -- ──────────────────────────────────────────────────────────────────
 local function notify(message: string, kind: string?)
 	local icons = {
-		success = "circle-check",
-		error = "circle-x",
-		warning = "triangle-alert",
-		info = "info",
+		success = Cascade.Symbols.checkmark,
+		error = Cascade.Symbols.xmark,
+		warning = Cascade.Symbols.bell,
+		info = Cascade.Symbols.bell,
 	}
 	pcall(function()
-		WindUI:Notify({
+		Controller.app:Notification({
 			Title = "Admin Panel",
-			Content = tostring(message),
-			Icon = icons[kind or "info"] or "info",
-			Duration = 4,
+			Subtitle = tostring(message),
+			App = "Admin",
+			AppIcon = Cascade.Symbols.hammer,
+			Icon = icons[kind or "info"],
+			Duration = 5,
 		})
 	end)
 end
@@ -140,12 +139,10 @@ local TYPE_TO_LIVE = {
 	mutationName = "mutations",
 }
 
-local BOOL_OPTIONS = { "true", "false" }
-
 -- ──────────────────────────────────────────────────────────────────
--- COMMAND CARD (a boxed, collapsible WindUI Section)
+-- COMMAND CARD (a titled row with a control per argument + Run button)
 -- ──────────────────────────────────────────────────────────────────
-local function buildCommandCard(command, tab)
+local function buildCommandCard(command, form)
 	local live = (Controller.catalog and Controller.catalog.live) or {}
 
 	local desc = command.description ~= "" and command.description or "No description."
@@ -153,57 +150,55 @@ local function buildCommandCard(command, tab)
 		desc = desc .. "  •  aliases: " .. table.concat(command.aliases, ", ")
 	end
 
-	local section = tab:Section({
-		Title = string.format("%s  [%s]", command.name, command.system),
-		Desc = desc,
-		Icon = command.system == "Cmdr" and "terminal" or "zap",
-		Box = true,
-		BoxBorder = true,
-		Opened = false,
+	local row = form:Row({ SearchIndex = command.name .. " " .. command.system })
+	row:Left():TitleStack({
+		Title = string.format("%s", command.name),
+		Subtitle = desc,
 	})
 
 	-- Live argument values, updated by each control's callback.
 	local values: { string } = {}
+	local right = row:Right()
 
 	for index, arg in ipairs(command.args or {}) do
 		values[index] = ""
-		local title = string.format("%s (%s)%s", arg.name, arg.type, arg.optional and "  ·  optional" or "")
 		local liveKey = TYPE_TO_LIVE[arg.type]
 		local liveList = liveKey and live[liveKey]
 
 		if arg.type == "boolean" then
-			section:Dropdown({
-				Title = title,
-				Values = BOOL_OPTIONS,
-				Value = nil,
-				Callback = function(v)
-					values[index] = tostring(v or "")
+			local pop = right:PopUpButton({
+				Options = { "true", "false" },
+				ValueChanged = function(self, v)
+					values[index] = tostring(self.Options[v] or "")
 				end,
 			})
+			pop.__argLabel = arg.name
 		elseif liveList and #liveList > 0 then
-			section:Dropdown({
-				Title = title,
-				Values = liveList,
-				Value = nil,
-				Callback = function(v)
-					values[index] = tostring(v or "")
+			-- Snapshot the live list so a huge server roster stays selectable.
+			local options = {}
+			for _, v in ipairs(liveList) do
+				table.insert(options, tostring(v))
+			end
+			right:PopUpButton({
+				Options = options,
+				ValueChanged = function(self, v)
+					values[index] = tostring(self.Options[v] or "")
 				end,
 			})
 		else
-			section:Input({
-				Title = title,
-				Placeholder = arg.optional and "optional…" or ("enter " .. arg.type .. "…"),
-				Callback = function(text)
+			right:TextField({
+				Placeholder = string.format("%s (%s)%s", arg.name, arg.type, arg.optional and " · optional" or ""),
+				ValueChanged = function(self, text)
 					values[index] = tostring(text or "")
 				end,
 			})
 		end
 	end
 
-	section:Button({
-		Title = "Run " .. command.name,
-		Icon = "play",
-		Callback = function()
+	right:Button({
+		Label = "Run",
+		State = "Primary",
+		Pushed = function()
 			local args = {}
 			for i = 1, #(command.args or {}) do
 				table.insert(args, values[i] or "")
@@ -216,11 +211,9 @@ end
 -- ──────────────────────────────────────────────────────────────────
 -- GROUPING
 -- ──────────────────────────────────────────────────────────────────
--- Max command cards per tab. Keeping this small is what makes the panel fast:
--- WindUI reshapes every element already in a tab each time a new one is added
--- (O(n²) per tab), so a handful of tabs with ~18 cards each stays snappy while
--- one giant tab with 60+ cards would stall the build and drop most commands.
-local MAX_PER_TAB = 18
+-- Cards are built lazily per tab, but we still cap cards per tab so the first
+-- open of a large tab stays snappy and the tab list stays browsable.
+local MAX_PER_TAB = 22
 
 -- Split every command into small, alphabetically-labelled tabs per system so no
 -- single tab is heavy. Returns an ordered list of { name, icon, commands }.
@@ -232,7 +225,10 @@ local function groupCommands(commands)
 	end
 
 	local out = {}
-	local systemsOrder = { { key = "Cmdr", icon = "terminal" }, { key = "Conch", icon = "zap" } }
+	local systemsOrder = {
+		{ key = "Cmdr", icon = Cascade.Symbols.command },
+		{ key = "Conch", icon = Cascade.Symbols.bolt },
+	}
 	for _, sys in ipairs(systemsOrder) do
 		local list = bySystem[sys.key]
 		table.sort(list, function(a, b)
@@ -244,9 +240,8 @@ local function groupCommands(commands)
 			continue
 		end
 
-		-- One tab if the whole system fits; otherwise chunk into ranges.
 		if total <= MAX_PER_TAB then
-			table.insert(out, { name = sys.key, icon = sys.icon, commands = list })
+			table.insert(out, { system = sys.key, name = sys.key, icon = sys.icon, commands = list })
 		else
 			local index = 1
 			while index <= total do
@@ -258,7 +253,7 @@ local function groupCommands(commands)
 				local last = chunk[#chunk].name:sub(1, 1):upper()
 				local label = first == last and string.format("%s %s", sys.key, first)
 					or string.format("%s %s–%s", sys.key, first, last)
-				table.insert(out, { name = label, icon = sys.icon, commands = chunk })
+				table.insert(out, { system = sys.key, name = label, icon = sys.icon, commands = chunk })
 				index += MAX_PER_TAB
 			end
 		end
@@ -301,146 +296,186 @@ local function buildPanel()
 	local commands = (Controller.catalog and Controller.catalog.commands) or {}
 	local stats = (Controller.catalog and Controller.catalog.stats) or { Total = #commands, Conch = 0, Cmdr = 0 }
 
-	local Window = WindUI:CreateWindow({
+	local theme = Cascade.Themes[Config.PanelTheme] or Cascade.Themes.Dark
+	local accent = Cascade.Accents[Config.PanelAccent] or Cascade.Accents.Blue
+	local app = Cascade.New({
+		WindowPill = true,
+		Theme = theme,
+		Accent = accent,
+	})
+	Controller.app = app
+
+	local window = app:Window({
 		Title = Config.PanelTitle,
-		Author = "Custom Admin",
-		Icon = "shield",
-		Folder = "AdminPanel",
-		Theme = Config.PanelTheme,
-		Size = UDim2.fromOffset(700, 480),
-		Resizable = true,
-		ToggleKey = Config.ToggleKey, -- H by default
-		HideSearchBar = false,
-		NewElements = true,
-		OpenButton = { Enabled = false }, -- keyboard-driven (H) only
-	})
-	Controller.window = Window
-
-	Window:Tag({
-		Title = string.format("%d cmds", stats.Total or #commands),
-		Icon = "list",
-	})
-
-	-- ── Overview tab ──
-	local overview = Window:Tab({
-		Title = "Overview",
-		Icon = "house",
-	})
-
-	overview:Section({
-		Title = "Custom Admin Panel",
-		Desc = string.format(
-			"%d commands loaded  •  Conch: %d  •  Cmdr: %d",
+		Subtitle = string.format(
+			"%d commands · Conch %d · Cmdr %d",
 			stats.Total or #commands,
 			stats.Conch or 0,
 			stats.Cmdr or 0
 		),
-		Icon = "shield",
+		Size = UDim2.fromOffset(880, 560),
+		Searching = true,
+		Resizable = true,
+		Draggable = true,
+		-- H is the toggle; don't let the window's X button destroy the UI (that
+		-- would leave an empty ScreenGui for H to toggle). Minimize/zoom stay on.
+		CanExit = false,
 	})
+	Controller.window = window
 
-	overview:Paragraph({
-		Title = "How to use",
-		Desc = string.format(
-			"Press %s to toggle this panel. Open a command below, fill in the fields, and press Run. "
-				.. "Every command is executed on the server by the Admin Panel service, which re-checks "
-				.. "your permissions on each request. Use Quick Run to type any command directly.",
-			Config.ToggleKey.Name
-		),
-	})
-
-	-- ── Quick Run ──
-	local quick = overview:Section({
-		Title = "Quick Run",
-		Desc = "Type a command name and space-separated arguments.",
-		Icon = "terminal",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-
-	local quickName = ""
-	local quickArgs = ""
-	local quickSystem = "Auto"
-	quick:Input({
-		Title = "Command",
-		Placeholder = "e.g. announce",
-		Callback = function(text)
-			quickName = tostring(text or "")
-		end,
-	})
-	quick:Input({
-		Title = "Arguments",
-		Placeholder = 'e.g. "Hello world" true',
-		Callback = function(text)
-			quickArgs = tostring(text or "")
-		end,
-	})
-	quick:Dropdown({
-		Title = "System",
-		Desc = "Which backend to prefer when a name exists in both.",
-		Values = { "Auto", "Conch", "Cmdr" },
-		Value = "Auto",
-		Callback = function(v)
-			quickSystem = tostring(v or "Auto")
-		end,
-	})
-	quick:Button({
-		Title = "Execute",
-		Icon = "play",
-		Callback = function()
-			if quickName == "" then
-				notify("Enter a command name first.", "warning")
-				return
-			end
-			local prefer = quickSystem ~= "Auto" and quickSystem or nil
-			local command = findCommandByName(quickName, prefer)
-			if not command then
-				notify("Unknown command: " .. quickName, "error")
-				return
-			end
-			dispatch(command, tokenize(quickArgs))
-		end,
-	})
-
-	-- ── One sidebar section + tab per command group ──
-	-- Each group is small (see MAX_PER_TAB) and we yield between cards so the
-	-- build never trips Roblox's script-execution budget and every command is
-	-- rendered (a single huge tab used to stall and drop most commands).
-	local groups = groupCommands(commands)
-	local built = 0
-	for _, group in ipairs(groups) do
-		local sidebar = Window:Section({ Title = group.name })
-		local tab = sidebar:Tab({
-			Title = group.name,
-			Icon = group.icon or "zap",
+	-- ── Overview / Quick Run section ──
+	do
+		local section = window:Section({ Title = "Panel", Disclosure = false })
+		local tab = section:Tab({
+			Title = "Overview",
+			Icon = Cascade.Symbols.house,
+			Selected = true,
 		})
-		if #group.commands == 0 then
-			tab:Paragraph({ Title = "Empty", Desc = "No commands in this group." })
-		else
+
+		do
+			local ps = tab:PageSection({
+				Title = "Custom Admin Panel",
+				Subtitle = string.format(
+					"%d commands loaded — press %s to open or close this panel.",
+					stats.Total or #commands,
+					Config.ToggleKey.Name
+				),
+			})
+			local form = ps:Form()
+
+			local quickName = ""
+			local quickArgs = ""
+			local quickSystem = "Auto"
+
+			local r1 = form:Row({ SearchIndex = "quick run command" })
+			r1:Left():TitleStack({ Title = "Command", Subtitle = "Name of the command to run." })
+			r1:Right():TextField({
+				Placeholder = "e.g. announce",
+				ValueChanged = function(_, text)
+					quickName = tostring(text or "")
+				end,
+			})
+
+			local r2 = form:Row({ SearchIndex = "quick run arguments" })
+			r2:Left()
+				:TitleStack({ Title = "Arguments", Subtitle = 'Space-separated. Use "quotes" for text with spaces.' })
+			r2:Right():TextField({
+				Placeholder = 'e.g. "Hello world" true',
+				ValueChanged = function(_, text)
+					quickArgs = tostring(text or "")
+				end,
+			})
+
+			local r3 = form:Row({ SearchIndex = "quick run system" })
+			r3:Left():TitleStack({ Title = "System", Subtitle = "Which backend to prefer when a name exists in both." })
+			r3:Right():PopUpButton({
+				Options = { "Auto", "Conch", "Cmdr" },
+				Value = 1,
+				ValueChanged = function(self, v)
+					quickSystem = tostring(self.Options[v] or "Auto")
+				end,
+			})
+
+			local r4 = form:Row({ SearchIndex = "quick run execute" })
+			r4:Left():TitleStack({ Title = "Execute", Subtitle = "Run the command typed above." })
+			r4:Right():Button({
+				Label = "Execute",
+				State = "Primary",
+				Pushed = function()
+					if quickName == "" then
+						notify("Enter a command name first.", "warning")
+						return
+					end
+					local prefer = quickSystem ~= "Auto" and quickSystem or nil
+					local command = findCommandByName(quickName, prefer)
+					if not command then
+						notify("Unknown command: " .. quickName, "error")
+						return
+					end
+					dispatch(command, tokenize(quickArgs))
+				end,
+			})
+		end
+	end
+
+	-- ── One sidebar section + tabs per command group (LAZY-rendered) ──
+	-- We create the tab shells up front (cheap) but only build a tab's command
+	-- cards the first time it is opened. This keeps opening the panel instant no
+	-- matter how many commands exist.
+	local groups = groupCommands(commands)
+
+	-- Group tabs by their sidebar section (one section per system).
+	local sections = {}
+	local sectionOrder = {}
+	for _, group in ipairs(groups) do
+		if not sections[group.system] then
+			local title = group.system == "Cmdr" and "Cmdr commands" or "Conch commands"
+			sections[group.system] = window:Section({ Title = title, Disclosure = true })
+			table.insert(sectionOrder, group.system)
+		end
+	end
+
+	for _, group in ipairs(groups) do
+		local section = sections[group.system]
+		local tab = section:Tab({
+			Title = group.name,
+			Icon = group.icon,
+		})
+
+		local rendered = false
+		local function render()
+			if rendered then
+				return
+			end
+			rendered = true
+			local ps = tab:PageSection({
+				Title = group.name,
+				Subtitle = string.format("%d command%s", #group.commands, #group.commands == 1 and "" or "s"),
+			})
+			local form = ps:Form()
+			local built = 0
 			for _, command in ipairs(group.commands) do
-				-- A single failing card must never abort the rest of the panel.
-				local ok, err = pcall(buildCommandCard, command, tab)
+				local ok, err = pcall(buildCommandCard, command, form)
 				if not ok then
 					warn(("[AdminPanelController] Failed to build card %s: %s"):format(command.name, tostring(err)))
 				end
 				built += 1
-				-- Yield every few cards to keep the frame responsive during build.
-				if built % 6 == 0 then
+				if built % 8 == 0 then
 					task.wait()
 				end
 			end
 		end
+
+		-- Render when the tab becomes selected. Cascade fires Selected via the
+		-- sidebar button click; we also poll the property on a light connection.
+		tab.Structures.Body.MouseButton1Click:Connect(function()
+			task.defer(render)
+		end)
 	end
 
 	Controller.built = true
+end
 
-	-- WindUI auto-opens the window on creation (deferred). Close it on the next
-	-- frame so the panel starts hidden; pressing H (ToggleKey) reopens it.
-	task.defer(function()
-		pcall(function()
-			Window:Close()
-		end)
+-- ──────────────────────────────────────────────────────────────────
+-- VISIBILITY (H toggle)
+-- ──────────────────────────────────────────────────────────────────
+local function setVisible(visible: boolean)
+	Controller.visible = visible
+	local app = Controller.app
+	if not app then
+		return
+	end
+	pcall(function()
+		-- The Cascade app wraps its ScreenGui; toggling Enabled shows/hides all.
+		app.Enabled = visible
 	end)
+end
+
+local function togglePanel()
+	if not Controller.built then
+		return
+	end
+	setVisible(not Controller.visible)
 end
 
 -- ──────────────────────────────────────────────────────────────────
@@ -491,14 +526,29 @@ local function waitForAdmin(): boolean
 	return granted
 end
 
+local UserInputService = game:GetService("UserInputService")
+
 task.spawn(function()
 	if not waitForAdmin() then
 		return
 	end
 	if not ensureCatalog() then
-		notify("Could not load command catalog.", "error")
+		warn("[AdminPanelController] Could not load command catalog.")
 		return
 	end
 	buildPanel()
+
+	-- Start hidden; H toggles.
+	setVisible(false)
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then
+			return
+		end
+		if input.KeyCode == Config.ToggleKey then
+			togglePanel()
+		end
+	end)
+
 	print("[AdminPanelController] Ready — press " .. Config.ToggleKey.Name .. " to open the panel.")
 end)

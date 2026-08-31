@@ -35,8 +35,9 @@ Config.AllowStudioTesting = true
 -- UI / UX SETTINGS
 -- ────────────────────────────────────────────────────────────────
 Config.ToggleKey = Enum.KeyCode.H -- press H to open / close the panel
-Config.PanelTitle = "🛠️ Admin Panel"
-Config.PanelTheme = "Dark" -- WindUI theme: Dark, Light, Rose, Plant, Indigo, Sky, Violet, Amber…
+Config.PanelTitle = "Admin Panel"
+Config.PanelTheme = "Dark" -- Cascade theme: "Dark" or "Light"
+Config.PanelAccent = "Blue" -- Cascade accent: Blue, Purple, Pink, Red, Orange, Yellow, Green, Graphite
 Config.MaxVisibleCommands = 250 -- safety cap for the command list
 
 -- ────────────────────────────────────────────────────────────────

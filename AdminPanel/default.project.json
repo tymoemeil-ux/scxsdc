@@ -16,8 +16,8 @@
         "CommandCatalog": {
           "$path": "src/shared/CommandCatalog.lua"
         },
-        "WindUI": {
-          "$path": "src/shared/WindUI.lua"
+        "Cascade": {
+          "$path": "src/shared/Cascade.lua"
         }
       }
     },
