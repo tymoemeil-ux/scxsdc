@@ -25,6 +25,23 @@ Dorobione, oparte **wyłącznie o serwisy już istniejące w grze**:
 |---|---|---|
 | `BrainrotTraderCompat.server.lua` | `BrainrotTraderService/SetRecipe`, `BrainrotTraderService/RemoveRecipe` | `SSS.Services.BrainrotTraderService` (`:SetCustomRecipe`, `:RemoveRecipe`), `RS.Datas.Animals` |
 | `SpawnMachineCompat.server.lua` | `AdminService/SpawnMachine` | `SSS.Services.FuseMachineService` (`:SetMachineType`), `ServerStorage.Modules.FuseData`, modele w `workspace` |
+| `LosBrainrotCreatorFix.server.lua` | `CreateLosBrainrot` (**poprawka**) | `SSS.Services.AnimalService` (`spawnAnimalInBase`), `RS.Datas.Animals` |
+
+### Poprawka „Los Brainrots creator"
+
+Remote `CreateLosBrainrot` już istniał w `ModdedCompatibility`, ale był
+zabugowany. Klient woła go z 8 argumentami
+`(brainroty, nazwa, cena, generacja, mutacja, traity, rarity, 1of1)`, a stary
+handler czytał `(brainrot, _, _, mutation, traits)` — brał generację jako
+mutację, mutację jako traity, wysyłał całe „A, B, C" jako jedną nazwę animala
+(więc nic się nie spawnowało) i ignorował cenę oraz generację.
+
+`LosBrainrotCreatorFix` rejestruje **poprawny** handler dla tego samego
+remote'a. Uruchamia się po `ModdedCompatibility` i nadpisuje `OnServerInvoke`,
+więc niczego nie trzeba usuwać — wystarczy dodać ten plik. Rozbija listę
+brainrotów, mapuje nazwy/DisplayName na klucze danych, poprawnie interpretuje
+mutację + traity (jako tabelę) oraz przekazuje `OverrideGeneration` i
+`OverrideCost` do `AnimalService.spawnAnimalInBase`.
 
 Oba używają tej samej bramki uprawnień co istniejący `ModdedCompatibility`
 (`RS.Shared.AdminConfig.AdminIds` + `game.CreatorId`) i tego samego wzorca
