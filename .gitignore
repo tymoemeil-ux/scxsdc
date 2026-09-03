@@ -3,3 +3,7 @@
 
 # Local parse artifacts
 *.pkl
+
+# Extracted rbxm dumps (analysis artifacts, not deliverables)
+extracted_admins/
+extracted_game/
