@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cookie Clicker BUT It's Roblox 🟥</title>
+<link rel="icon" href="assets/cookie.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Luckiest+Guy&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ═══════════ FAUX ROBLOX TOP BAR ═══════════ -->
+<div id="topbar">
+  <div class="tb-left">
+    <span class="rb-logo">🟥 ROBLOX</span>
+    <span class="tb-sep">|</span>
+    <span class="tb-game">🍪 Cookie Clicker Tycoon 🎮</span>
+  </div>
+  <div class="tb-right">
+    <div class="tb-bobux" title="Premium currency">
+      <span class="bobux-coin">🪙</span> <span id="bobuxCount">0</span> Bobux
+    </div>
+    <div class="tb-player">
+      <div class="avatar mini noob-avatar"></div>
+      <span>You</span>
+    </div>
+    <button id="adminGear" title="Admin Panel" class="tb-gear">⚙️</button>
+  </div>
+</div>
+
+<!-- announcement banners land here -->
+<div id="bannerZone"></div>
+<!-- full-screen fx (flash, sharks, toilets...) -->
+<div id="fxLayer"></div>
+
+<!-- ═══════════ MAIN GAME ═══════════ -->
+<main id="game">
+
+  <!-- LEFT: STORE -->
+  <aside class="panel" id="storePanel">
+    <div class="panel-tabs">
+      <button class="ptab active" data-store="buildings">🏗️ Buildings</button>
+      <button class="ptab" data-store="upgrades">⬆️ Upgrades</button>
+    </div>
+    <div id="storeList" class="store-list"></div>
+  </aside>
+
+  <!-- CENTER: COOKIE -->
+  <section id="centerStage">
+    <div id="statsBox">
+      <div id="cookieCount" class="big-number">0</div>
+      <div class="cookies-label">cookies 🍪</div>
+      <div id="cpsLine">per second: <b>0</b></div>
+      <div id="boostLine" class="boost-line"></div>
+    </div>
+
+    <div id="cookieStage">
+      <div id="cookieGlow"></div>
+      <img id="bigCookie" src="assets/cookie.png" alt="BIG COOKIE" draggable="false">
+      <div id="floatLayer"></div>
+    </div>
+
+    <div id="clickHint">👆 Click the cookie! (or press SPACE)</div>
+    <div id="miniStats">
+      <span>👆 clicks: <b id="statClicks">0</b></span>
+      <span>🏆 total baked: <b id="statTotal">0</b></span>
+      <span>🖱️ per click: <b id="statClick">1</b></span>
+    </div>
+  </section>
+
+  <!-- RIGHT: PLAYERS + CHAT -->
+  <aside class="panel" id="sidePanel">
+    <div class="panel-tabs">
+      <button class="ptab active" data-side="players">👥 Players (<span id="playerCount">0</span>)</button>
+      <button class="ptab" data-side="chat">💬 Chat</button>
+    </div>
+    <div id="playerList" class="player-list"></div>
+    <div id="chatBox" class="chat-box hidden"></div>
+    <div class="chat-input-row">
+      <input id="chatInput" type="text" maxlength="120" placeholder="Say something... (Enter)">
+    </div>
+  </aside>
+</main>
+
+<!-- ═══════════ ADMIN MODAL ═══════════ -->
+<div id="adminModal" class="modal-backdrop hidden">
+  <div class="modal-box">
+
+    <!-- LOGIN -->
+    <div id="adminLogin">
+      <div class="login-shield">🛡️</div>
+      <h2>ADMIN PANEL</h2>
+      <p class="login-sub">This panel is restricted to <b>game moderators</b>.<br>Unauthorized access will result in a permanent ban (probably).</p>
+      <input id="adminPass" type="password" maxlength="20" placeholder="Enter admin password" autocomplete="off">
+      <button id="adminLoginBtn" class="rbx-btn green">Log In</button>
+      <div id="adminLoginErr"></div>
+      <div class="login-hint">Hint: it's <span class="spoiler" id="spoiler">the same 5 digits you told me</span></div>
+    </div>
+
+    <!-- PANEL -->
+    <div id="adminPanel" class="hidden">
+      <div class="admin-header">
+        <div class="admin-title">⚙️ ADMIN PANEL <span class="admin-badge">MOD</span></div>
+        <button id="adminClose" class="x-btn">✕</button>
+      </div>
+
+      <div class="admin-tabs">
+        <button class="atab active" data-atab="console">💻 Console</button>
+        <button class="atab" data-atab="events">⚡ Events</button>
+        <button class="atab" data-atab="announce">📢 Announcements</button>
+        <button class="atab" data-atab="boosts">🍀 Luck &amp; Boosts</button>
+        <button class="atab" data-atab="multiplayer">👥 Multiplayer</button>
+        <button class="atab" data-atab="brainrot">🧠 Brainrot</button>
+        <button class="atab" data-atab="options">🔢 10B Options</button>
+      </div>
+
+      <div class="admin-body">
+
+        <!-- CONSOLE -->
+        <div class="apanel active" id="atab-console">
+          <div id="consoleLog" class="console-log"></div>
+          <div class="console-input-row">
+            <span class="console-prompt">&gt;</span>
+            <input id="consoleInput" type="text" maxlength="200" placeholder="type a command... try: help, addmultiplayer, steal, skibidi" autocomplete="off">
+          </div>
+          <div class="quick-cmds">
+            <span>Quick:</span>
+            <button class="qcmd" data-cmd="help">help</button>
+            <button class="qcmd" data-cmd="give cookies 1000000">+1M cookies</button>
+            <button class="qcmd" data-cmd="addmultiplayer 10">addmultiplayer 10</button>
+            <button class="qcmd" data-cmd="steal">steal</button>
+            <button class="qcmd" data-cmd="skibidi">skibidi</button>
+            <button class="qcmd" data-cmd="brainrot">brainrot max</button>
+            <button class="qcmd" data-cmd="freebobux">freebobux</button>
+          </div>
+        </div>
+
+        <!-- EVENTS -->
+        <div class="apanel" id="atab-events">
+          <p class="atab-desc">Trigger server-wide events. Every player in the server will see it.</p>
+          <div class="btn-grid" id="eventGrid"></div>
+        </div>
+
+        <!-- ANNOUNCE -->
+        <div class="apanel" id="atab-announce">
+          <p class="atab-desc">Send a Roblox-style announcement banner to the whole server.</p>
+          <input id="announceText" type="text" maxlength="140" placeholder="Type announcement text...">
+          <button id="announceSend" class="rbx-btn green wide">📢 SEND ANNOUNCEMENT</button>
+          <div class="quick-label">Quick templates:</div>
+          <div class="btn-grid" id="announceTemplates"></div>
+        </div>
+
+        <!-- BOOSTS -->
+        <div class="apanel" id="atab-boosts">
+          <p class="atab-desc">Tweak luck and multipliers. With great power etc.</p>
+          <div class="slider-row">
+            <label>🍀 Golden Cookie Luck <span id="luckVal">5%</span></label>
+            <input type="range" id="luckSlider" min="0" max="100" value="5">
+          </div>
+          <div class="slider-row">
+            <label>🖱️ Click Multiplier <span id="clickMultVal">x1</span></label>
+            <input type="range" id="clickMultSlider" min="1" max="100" value="1">
+          </div>
+          <div class="slider-row">
+            <label>🏭 Production Multiplier <span id="cpsMultVal">x1</span></label>
+            <input type="range" id="cpsMultSlider" min="1" max="100" value="1">
+          </div>
+          <div class="slider-row">
+            <label>⏩ Game Speed <span id="speedVal">x1</span></label>
+            <input type="range" id="speedSlider" min="1" max="10" value="1">
+          </div>
+          <div class="btn-grid">
+            <button class="adm-btn" data-act="frenzy">🔥 Frenzy x7 (30s)</button>
+            <button class="adm-btn" data-act="clickstorm">⚡ Click Storm x20</button>
+            <button class="adm-btn" data-act="luckyday">🌈 Lucky Day</button>
+            <button class="adm-btn" data-act="resetboosts">🔄 Reset Boosts</button>
+          </div>
+        </div>
+
+        <!-- MULTIPLAYER -->
+        <div class="apanel" id="atab-multiplayer">
+          <p class="atab-desc">Manage the FAKE multiplayer server. These are totally real players, trust me.</p>
+          <div class="mp-actions">
+            <button class="adm-btn" data-act="addmp1">➕ addmultiplayer 1</button>
+            <button class="adm-btn" data-act="addmp5">➕ addmultiplayer 5</button>
+            <button class="adm-btn" data-act="addmp20">➕ addmultiplayer 20</button>
+            <button class="adm-btn danger" data-act="kickall">🥾 Kick Everyone</button>
+            <button class="adm-btn danger" data-act="banrandom">🔨 Ban Random</button>
+            <button class="adm-btn" data-act="chatspam">💬 Toggle Chat Spam</button>
+          </div>
+          <div id="mpPlayerList" class="mp-player-list"></div>
+        </div>
+
+        <!-- BRAINROT -->
+        <div class="apanel" id="atab-brainrot">
+          <p class="atab-desc">Forbidden brainrot commands. Scientists say these shouldn't exist.</p>
+          <div class="btn-grid brainrot-grid" id="brainrotGrid"></div>
+        </div>
+
+        <!-- 10B OPTIONS -->
+        <div class="apanel" id="atab-options">
+          <div class="options-head">
+            <div>
+              <div class="options-count" id="optionsTotal">10,000,000,000</div>
+              <div class="options-sub">admin options loaded. You will <b>never</b> click them all.</div>
+            </div>
+            <div class="options-activated">Activated: <b id="optionsActivated">0</b> <span id="optionsPct">(0%)</span></div>
+          </div>
+          <input id="optionSearch" type="text" placeholder="🔎 Search 10,000,000,000 options... e.g. 'skibidi', 'ban', 'cookies'">
+          <div id="optionsList" class="options-list"></div>
+          <div class="options-foot">Scroll forever. Every option actually does something. Yes, all 10 billion.</div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
