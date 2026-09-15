@@ -1,0 +1,48 @@
+{
+  "name": "AdminPanel",
+  "tree": {
+    "$className": "DataModel",
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "AdminPanelShared": {
+        "$className": "Folder",
+        "AdminPanelConfig": {
+          "$path": "src/shared/AdminPanelConfig.lua"
+        },
+        "AdminPanelRemotes": {
+          "$path": "src/shared/AdminPanelRemotes.lua"
+        },
+        "CommandCatalog": {
+          "$path": "src/shared/CommandCatalog.lua"
+        },
+        "CommandCategories": {
+          "$path": "src/shared/CommandCategories.lua"
+        },
+        "Obsidian": {
+          "$path": "src/shared/Obsidian.lua"
+        }
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Services": {
+        "$className": "Folder",
+        "CustomAdminPanelService": {
+          "$path": "src/server/CustomAdminPanelService"
+        }
+      }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "AdminPanelController": {
+          "$path": "src/client/AdminPanelController.client.lua"
+        }
+      }
+    }
+  }
+}

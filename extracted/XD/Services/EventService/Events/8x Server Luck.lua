@@ -1,0 +1,26 @@
+local Luck = {}
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+
+local NotificationService = require(ServerScriptService.Services.NotificationService)
+local LuckService = require(ServerScriptService.Services.LuckService)
+
+function Luck.OnStart()
+	local GradientTag = "rainbow"
+	for _, Player: Player in Players:GetPlayers() do
+		NotificationService.Notify(Player, "SUKUNA activated" .. string.format("<%s>%s</%s>", GradientTag, " 8x Luck", GradientTag) ..  "!", 5, "Sounds.Sfx.Success")
+		LuckService:SetLuck(8)
+
+	end
+end
+
+function Luck.OnStop()
+	LuckService:SetLuck(1)
+end
+
+return Luck
